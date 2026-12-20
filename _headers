@@ -14,3 +14,9 @@
 
 /app.min.js
   Cache-Control: public, max-age=31536000, immutable
+
+/docs.css
+  Cache-Control: public, max-age=86400
+
+/site-config.js
+  Cache-Control: public, max-age=300

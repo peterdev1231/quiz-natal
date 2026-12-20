@@ -2,43 +2,28 @@
  * Natal em Canção — Motor do Quiz & Oferta
  * Arquitetura limpa em JS puro (sem dependências, funciona offline e em produção).
  *
- * DX: Ajuste preço, endpoint de checkout e rastreamento (Pixel/GA4) no bloco CONFIG.
+ * DX: Ajuste preço, endpoint de checkout, dados legais e analytics em site-config.js.
  */
 
-const CONFIG = {
-  /** Preço de referência ("De") em centavos. Ex: 9719 = R$ 97,19 */
+const DEFAULT_CONFIG = {
   anterior: 9719,
-  /** Preço atual ("Por") em centavos. Ex: 2990 = R$ 29,90 */
   preco: 2990,
-  /** Rota HTTPS do servidor que cria o pedido e retorna { checkoutUrl: "https://..." } */
   endpoint: '',
-  /** Duração alvo da música gerada no servidor (segundos) */
   duracao: 165,
   idioma: 'pt-BR',
-  /** Atraso suave (ms) antes de avançar automaticamente em etapas de escolha única */
   autoAdvanceMs: 320,
-  /** Chave de persistência local para não perder respostas em recarregamentos */
   storageKey: 'natal_em_cancao_state_v2',
-  /**
-   * Dados legais e de atendimento (preencha antes de rodar tráfego pago).
-   * Se informar urlPrivacidade / urlTermos (https://...), os links abrem essas páginas;
-   * caso contrário, abrem a janela modal interna com as informações configuradas abaixo.
-   */
   legal: {
-    empresa: 'Natal em Canção',
-    cnpj: '[00.000.000/0001-00]',
+    empresa: 'CONTABILIZARR LTDA',
+    nomeFantasia: 'CONTABILIZARR',
+    cnpj: '17.348.648/0001-56',
     email: 'contato@natalemcancao.com.br',
-    whatsapp: '[Informe seu WhatsApp de suporte]',
-    endereco: '[Cidade / UF — Brasil]',
+    whatsapp: '',
+    endereco: 'Avenida Brigadeiro Eduardo Gomes, 1711 1, São Francisco, Boa Vista / RR, CEP 69305-005',
     prazoEntrega: 'Entrega digital por WhatsApp e e-mail conforme prazo exibido no checkout.',
-    urlPrivacidade: '/privacidade.html',
-    urlTermos: '/termos.html'
+    urlPrivacidade: 'privacidade.html',
+    urlTermos: 'termos.html'
   },
-  /**
-   * Hook opcional de eventos para analytics/ads (Meta Pixel, TikTok Pixel, GA4).
-   * COMPLIANCE: nunca recebe PII (nomes/histórias) nem escolhas sensíveis (religião).
-   * Eventos: quiz_start, step_view, choice_select, audio_play, offer_view, checkout_click, demo_save
-   */
   onEvent(eventName, detail) {
     if (typeof window.natalTrack === 'function') {
       try {
@@ -48,6 +33,12 @@ const CONFIG = {
       }
     }
   }
+};
+
+const CONFIG = {
+  ...DEFAULT_CONFIG,
+  ...(window.SITE_CONFIG || {}),
+  legal: { ...DEFAULT_CONFIG.legal, ...((window.SITE_CONFIG && window.SITE_CONFIG.legal) || {}) }
 };
 
 /* ==========================================================================
@@ -202,10 +193,18 @@ const createEmptyData = () => ({
   respostas: {}
 });
 
+const generateRequestId = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+};
+
 const state = {
   step: 0,
   furthestStep: 0,
   historyDepth: 0,
+  requestId: generateRequestId(),
   direction: 'fwd',
   editing: false,
   previousSnapshot: null,
@@ -299,6 +298,7 @@ function saveState() {
       JSON.stringify({
         step: stepToSave,
         furthestStep: state.furthestStep,
+        requestId: state.requestId,
         data: state.data,
         savedAt: Date.now()
       })
@@ -324,6 +324,9 @@ function loadState() {
       return false;
     }
     state.data = { ...createEmptyData(), ...parsed.data, respostas: { ...(parsed.data.respostas || {}) } };
+    if (typeof parsed.requestId === 'string' && parsed.requestId) {
+      state.requestId = parsed.requestId;
+    }
     const hasNames = Boolean(state.data.nome.trim() && state.data.familia.trim());
     if (typeof parsed.furthestStep === 'number' && parsed.furthestStep >= 1 && parsed.furthestStep <= 10) {
       state.furthestStep = parsed.furthestStep <= 2 || hasNames ? parsed.furthestStep : 1;
@@ -1286,6 +1289,7 @@ mainEl.addEventListener('click', event => {
     clearSavedState();
     state.data = createEmptyData();
     state.furthestStep = 0;
+    state.requestId = generateRequestId();
     state.editing = false;
     state.previousSnapshot = null;
     goToStep(0, 'back', { replaceHistory: true });
@@ -1322,6 +1326,7 @@ mainEl.addEventListener('submit', async event => {
   }
 
   const payload = {
+    requestId: state.requestId,
     nome: state.data.nome,
     familia: cleanSurname(state.data.familia),
     memoria: state.data.memoria.trim(),
@@ -1370,7 +1375,10 @@ mainEl.addEventListener('submit', async event => {
     try {
       const response = await fetch(endpointUrl.href, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': state.requestId
+        },
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(15000)
       });
@@ -1436,11 +1444,11 @@ function openLegalModal(topic) {
     contato: {
       title: 'Identificação e Contato',
       html: `
-        <p><strong>Responsável:</strong> ${esc(legal.empresa)}</p>
+        <p><strong>Razão Social:</strong> ${esc(legal.empresa)} (${esc(legal.nomeFantasia || 'CONTABILIZARR')})</p>
         <p><strong>CNPJ:</strong> ${esc(legal.cnpj)}</p>
         <p><strong>E-mail de suporte:</strong> ${esc(legal.email)}</p>
-        <p><strong>WhatsApp:</strong> ${esc(legal.whatsapp)}</p>
-        <p><strong>Localização:</strong> ${esc(legal.endereco)}</p>
+        ${legal.whatsapp ? `<p><strong>WhatsApp:</strong> ${esc(legal.whatsapp)}</p>` : ''}
+        <p><strong>Endereço:</strong> ${esc(legal.endereco)}</p>
       `
     }
   };

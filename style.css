@@ -2049,6 +2049,7 @@ p {
     border-color: transparent;
     background: rgba(255, 250, 240, 0.72);
     font-size: 13.5px;
+    transition: none;
   }
 
   body:is([data-step='9'], [data-step='10'], [data-step='11']) .sound-btn {
@@ -3406,10 +3407,27 @@ body:not([data-step='0']):not([data-step='10']) .legal-footer {
   color: var(--pine);
 }
 
+/* Palco de 1ª dobra (100svh): garante que o rodapé fique sempre abaixo da 1ª tela */
+.fold {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+}
+
+.fold > main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.fold .welcome {
+  margin: auto 0;
+}
+
 /* Rodapé institucional completo (Google Ads / LGPD / CDC) */
 .site-footer {
   width: 100%;
-  margin-top: clamp(40px, 7vh, 80px);
+  margin-top: 0;
   border-top: 1px solid var(--line);
   background: rgba(255, 254, 251, 0.88);
   color: var(--ink-muted);
