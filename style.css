@@ -3406,6 +3406,126 @@ body:not([data-step='0']):not([data-step='10']) .legal-footer {
   color: var(--pine);
 }
 
+/* Rodapé institucional completo (Google Ads / LGPD / CDC) */
+.site-footer {
+  width: 100%;
+  margin-top: clamp(40px, 7vh, 80px);
+  border-top: 1px solid var(--line);
+  background: rgba(255, 254, 251, 0.88);
+  color: var(--ink-muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+body:not([data-step='0']):not([data-step='10']) .site-footer {
+  display: none;
+}
+
+.site-footer-inner {
+  width: min(92%, 1160px);
+  margin: 0 auto;
+  padding: 36px 0 max(28px, env(safe-area-inset-bottom));
+}
+
+.site-footer-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 28px 36px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.site-footer-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-serif);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--pine);
+  margin-bottom: 10px;
+}
+
+.site-footer-brand em {
+  color: var(--red);
+  font-style: italic;
+}
+
+.site-footer h2 {
+  margin: 0 0 10px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pine);
+}
+
+.site-footer p {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.site-footer-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.site-footer-list a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--pine);
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(16, 59, 47, 0.35);
+}
+
+.site-footer-list a:hover {
+  color: var(--pine-mid);
+  text-decoration-color: var(--pine-mid);
+}
+
+.site-footer-meta {
+  font-size: 13.5px;
+  color: var(--ink-soft);
+}
+
+.site-footer-meta strong {
+  color: var(--pine);
+}
+
+.site-footer-bottom {
+  padding-top: 18px;
+  display: grid;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.site-footer-disclaimer {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+@media (max-width: 860px) {
+  .site-footer-grid {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
+
+  .site-footer-list a {
+    min-height: 40px;
+  }
+}
+
 .legal-dialog {
   width: min(92vw, 540px);
   max-height: 82svh;

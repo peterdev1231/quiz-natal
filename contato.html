@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fff9ee">
+  <title>Contato e Atendimento | Natal em Canção</title>
+  <meta name="description" content="Fale com o atendimento do Natal em Canção. Suporte para pedidos, dúvidas sobre entrega digital, revisão de letra e solicitações de reembolso.">
+  <link rel="canonical" href="https://quiz-natal.pages.dev/contato.html">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 46 50'%3E%3Cpath fill='%23bd832b' d='M23 0l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z'/%3E%3Cpath fill='%23123e32' d='M23 13L10 25l6-1L5 35l8-1L1 45Q23 40 45 45L33 34l8 1-11-11 6 1Z'/%3E%3Cpath stroke='%23fff7df' stroke-width='2.2' fill='none' d='M18 37V26l11-3v11'/%3E%3Cg fill='%23fff7df'%3E%3Cellipse cx='15.8' cy='37' rx='3.6' ry='2.6'/%3E%3Cellipse cx='26.5' cy='34' rx='3.6' ry='2.6'/%3E%3C/g%3E%3C/svg%3E">
+  <style>
+    @font-face{font-family:'Nunito';src:url('media/nunito.woff2') format('woff2');font-weight:200 1000;font-display:swap}
+    @font-face{font-family:'Fraunces';src:url('media/fraunces.woff2') format('woff2');font-weight:600;font-display:swap}
+    @font-face{font-family:'Fraunces';src:url('media/italic.woff2') format('woff2');font-style:italic;font-weight:600;font-display:swap}
+    :root{--pine:#103b2f;--pine-mid:#165943;--red:#9c2820;--gold:#b57e27;--cream:#fffaf0;--card:#fffefb;--line:#dfcfb1;--line-strong:#c8b28c;--ink:#103b2f;--ink-muted:#4b3f35;--ink-soft:#5f5043;--font-sans:'Nunito',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;--font-serif:'Fraunces',Georgia,'Times New Roman',serif}
+    *,*::before,*::after{box-sizing:border-box}
+    body{margin:0;min-height:100svh;color:var(--ink);font:600 16.5px/1.6 var(--font-sans);background:linear-gradient(135deg,#fffaf0 0%,#f9edd6 100%);display:flex;flex-direction:column}
+    a{color:var(--pine-mid);text-underline-offset:3px}
+    a:hover{color:var(--pine)}
+    :focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+    .legal-header{width:min(92%,960px);margin:0 auto;padding:18px 0;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line)}
+    .brand{display:inline-flex;align-items:center;gap:10px;font:600 clamp(20px,2.4vw,26px)/1.1 var(--font-serif);letter-spacing:-.03em;color:var(--pine);text-decoration:none}
+    .brand em{color:var(--red);font-style:italic;margin:0 .06em}
+    .back-home{display:inline-flex;align-items:center;gap:6px;padding:9px 16px;border-radius:999px;border:1.5px solid var(--line-strong);background:var(--card);color:var(--pine);font-size:14.5px;font-weight:800;text-decoration:none}
+    .back-home:hover{background:#fbf2de;border-color:var(--pine-mid)}
+    main{width:min(92%,920px);margin:32px auto 48px;flex:1}
+    .doc-card{background:var(--card);border:1.5px solid var(--line);border-radius:20px;padding:clamp(22px,4vw,42px);box-shadow:0 12px 28px -12px rgba(72,43,14,.12)}
+    .doc-eyebrow{display:inline-block;padding:4px 12px;border-radius:999px;background:#fbf2de;border:1px solid rgba(181,126,39,.35);color:var(--red);font-size:12px;font-weight:900;letter-spacing:.1em;text-transform:uppercase;margin-bottom:12px}
+    h1{margin:0 0 10px;font:600 clamp(28px,4vw,40px)/1.12 var(--font-serif);letter-spacing:-.03em;color:var(--pine)}
+    .lead{margin:0 0 28px;color:var(--ink-muted);max-width:620px}
+    .contact-grid{display:grid;grid-template-columns:1fr 1.15fr;gap:28px;align-items:start}
+    .channels{display:grid;gap:14px}
+    .channel-box{padding:18px;border-radius:14px;background:#f7f1e3;border:1px solid var(--line)}
+    .channel-box h2{margin:0 0 8px;font:600 19px/1.2 var(--font-serif);color:var(--pine)}
+    .channel-box p{margin:0 0 6px;font-size:15px;color:var(--ink-muted)}
+    .channel-box p:last-child{margin-bottom:0}
+    form.contact-form{display:grid;gap:14px;padding:22px;border-radius:16px;background:#fffaf0;border:1.5px solid var(--line)}
+    form.contact-form h2{margin:0 0 4px;font:600 21px/1.2 var(--font-serif);color:var(--pine)}
+    .field{display:grid;gap:6px}
+    label{font-size:14.5px;font-weight:800;color:var(--pine)}
+    input,select,textarea{width:100%;padding:11px 14px;border-radius:12px;border:1.5px solid var(--line-strong);background:#fff;color:var(--ink);font:600 15.5px/1.4 var(--font-sans)}
+    textarea{min-height:110px;resize:vertical}
+    .submit-btn{min-height:50px;padding:12px 22px;border:0;border-radius:999px;background:linear-gradient(180deg,#166f51 0%,#10553e 100%);color:#fff;font:800 16px/1 var(--font-sans);cursor:pointer;box-shadow:0 4px 0 #0a3b2b}
+    .submit-btn:hover{filter:brightness(1.06)}
+    .form-status{min-height:22px;font-size:14.5px;font-weight:700;color:var(--pine-mid);margin:0}
+    .faq-section{margin-top:32px;padding-top:24px;border-top:1px solid var(--line)}
+    .faq-section h2{margin:0 0 14px;font:600 22px/1.2 var(--font-serif);color:var(--pine)}
+    details{padding:12px 16px;border-radius:12px;border:1px solid var(--line);background:#fffaf0;margin-bottom:10px}
+    summary{cursor:pointer;font-weight:800;color:var(--pine)}
+    details p{margin:8px 0 0;font-size:15px;color:var(--ink-muted)}
+    .site-footer{margin-top:auto;border-top:1px solid var(--line);background:rgba(255,254,251,.82);padding:26px 0;font-size:13.5px;color:var(--ink-soft)}
+    .footer-inner{width:min(92%,960px);margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px}
+    .footer-links{display:flex;flex-wrap:wrap;gap:10px 18px}
+    .footer-links a{color:var(--pine);font-weight:700;text-decoration:underline}
+    @media (max-width:760px){.contact-grid{grid-template-columns:1fr}.legal-header{flex-wrap:wrap}.footer-inner{flex-direction:column;align-items:flex-start}}
+  </style>
+</head>
+<body>
+  <header class="legal-header">
+    <a class="brand" href="/">
+      <svg width="34" height="38" viewBox="0 0 46 50" aria-hidden="true">
+        <path fill="#c48a2e" d="M23 0l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/>
+        <path fill="currentColor" d="M23 13L10 25l6-1L5 35l8-1L1 45Q23 40 45 45L33 34l8 1-11-11 6 1Z"/>
+        <path stroke="#fff7df" stroke-width="2" fill="none" d="M18 37V26l11-3v11"/>
+        <g fill="#fff7df"><ellipse cx="15.8" cy="37" rx="3.6" ry="2.6"/><ellipse cx="26.5" cy="34" rx="3.6" ry="2.6"/></g>
+      </svg>
+      <span>Natal <em>em</em> Canção</span>
+    </a>
+    <a class="back-home" href="/">← Voltar para o início</a>
+  </header>
+
+  <main>
+    <article class="doc-card">
+      <span class="doc-eyebrow">Central de Atendimento</span>
+      <h1>Fale com a nossa equipe</h1>
+      <p class="lead">Precisa de ajuda com seu pedido, entrega digital, correção de nome na música, direitos da LGPD ou reembolso dentro dos 7 dias? Estamos aqui para atender você.</p>
+
+      <div class="contact-grid">
+        <section class="channels" aria-label="Canais oficiais de contato">
+          <div class="channel-box">
+            <h2>Canais de Suporte</h2>
+            <p><strong>E-mail:</strong> <a href="mailto:contato@natalemcancao.com.br">contato@natalemcancao.com.br</a></p>
+            <p><strong>WhatsApp:</strong> [Informe seu WhatsApp de suporte]</p>
+            <p><strong>Horário:</strong> Segunda a sábado, das 09h às 18h (horário de Brasília)</p>
+            <p><strong>Prazo de resposta:</strong> em até 1 dia útil</p>
+          </div>
+
+          <div class="channel-box">
+            <h2>Identificação Empresarial</h2>
+            <p><strong>Marca:</strong> Natal em Canção</p>
+            <p><strong>Responsável / Razão Social:</strong> [Informe sua Razão Social ou Nome Empresarial]</p>
+            <p><strong>CNPJ:</strong> [00.000.000/0001-00]</p>
+            <p><strong>Endereço:</strong> [Cidade / UF — Brasil]</p>
+          </div>
+        </section>
+
+        <form class="contact-form" id="contactForm">
+          <h2>Envie uma mensagem</h2>
+          <div class="field">
+            <label for="cName">Seu nome</label>
+            <input id="cName" name="nome" type="text" required autocomplete="name" placeholder="Ex.: Maria Oliveira">
+          </div>
+          <div class="field">
+            <label for="cEmail">Seu e-mail</label>
+            <input id="cEmail" name="email" type="email" required autocomplete="email" placeholder="Ex.: maria@email.com">
+          </div>
+          <div class="field">
+            <label for="cTopic">Assunto</label>
+            <select id="cTopic" name="assunto">
+              <option value="Dúvida sobre o pedido">Dúvida sobre o pedido / entrega</option>
+              <option value="Correção de nome ou letra">Correção de nome ou letra</option>
+              <option value="Solicitação de reembolso (7 dias)">Solicitação de reembolso (7 dias)</option>
+              <option value="Privacidade e dados (LGPD)">Privacidade e dados (LGPD)</option>
+              <option value="Outro assunto">Outro assunto</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cMsg">Mensagem</label>
+            <textarea id="cMsg" name="mensagem" required placeholder="Conte como podemos ajudar (se já fez um pedido, informe o e-mail usado na compra)."></textarea>
+          </div>
+          <button class="submit-btn" type="submit">Preparar e-mail de atendimento →</button>
+          <p class="form-status" id="formStatus" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+
+      <section class="faq-section" aria-label="Dúvidas frequentes">
+        <h2>Dúvidas rápidas</h2>
+        <details>
+          <summary>Responder ao questionário tem algum custo?</summary>
+          <p>Não. Preencher o questionário e ouvir as amostras de ritmo é totalmente gratuito. Você só paga se decidir contratar a criação da música personalizada ao final.</p>
+        </details>
+        <details>
+          <summary>A compra é assinatura ou pagamento único?</summary>
+          <p>Pagamento único. Não há mensalidade, taxa escondida nem renovação automática.</p>
+        </details>
+        <details>
+          <summary>Como funciona a garantia de reembolso?</summary>
+          <p>Conforme o Art. 49 do Código de Defesa do Consumidor, você tem até 7 dias corridos após a compra para solicitar cancelamento e devolução de 100% do valor pago pelo nosso e-mail de suporte.</p>
+        </details>
+      </section>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>© 2026 Natal em Canção. Todos os direitos reservados.</span>
+      <nav class="footer-links" aria-label="Links institucionais">
+        <a href="/">Início</a>
+        <a href="/privacidade.html">Política de Privacidade</a>
+        <a href="/termos.html">Termos de Uso e Reembolso</a>
+        <a href="/contato.html" aria-current="page">Contato</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script>
+    document.getElementById('contactForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var nome = document.getElementById('cName').value.trim();
+      var email = document.getElementById('cEmail').value.trim();
+      var assunto = document.getElementById('cTopic').value;
+      var msg = document.getElementById('cMsg').value.trim();
+      if (!nome || !email || !msg) return;
+      var body = 'Nome: ' + nome + '\nE-mail: ' + email + '\n\nMensagem:\n' + msg;
+      var mailto = 'mailto:contato@natalemcancao.com.br?subject=' + encodeURIComponent('[Natal em Canção] ' + assunto) + '&body=' + encodeURIComponent(body);
+      document.getElementById('formStatus').textContent = 'Abrindo seu aplicativo de e-mail para enviar a mensagem... Se não abrir, escreva para contato@natalemcancao.com.br.';
+      window.location.href = mailto;
+    });
+  </script>
+</body>
+</html>

@@ -26,13 +26,13 @@ const CONFIG = {
    */
   legal: {
     empresa: 'Natal em Canção',
-    cnpj: '[Informe seu CNPJ antes de publicar]',
-    email: '[contato@seudominio.com.br]',
+    cnpj: '[00.000.000/0001-00]',
+    email: 'contato@natalemcancao.com.br',
     whatsapp: '[Informe seu WhatsApp de suporte]',
-    endereco: '[Informe cidade/UF ou endereço comercial]',
+    endereco: '[Cidade / UF — Brasil]',
     prazoEntrega: 'Entrega digital por WhatsApp e e-mail conforme prazo exibido no checkout.',
-    urlPrivacidade: '',
-    urlTermos: ''
+    urlPrivacidade: '/privacidade.html',
+    urlTermos: '/termos.html'
   },
   /**
    * Hook opcional de eventos para analytics/ads (Meta Pixel, TikTok Pixel, GA4).
@@ -1020,7 +1020,7 @@ function ensureQuizStyles() {
   quizStylesLoaded = true;
   const link = document.createElement('link');
   link.rel = 'stylesheet';
-  link.href = 'quiz.min.css?v=1';
+  link.href = 'quiz.min.css?v=2';
   link.dataset.quizCss = '1';
   document.head.appendChild(link);
 }

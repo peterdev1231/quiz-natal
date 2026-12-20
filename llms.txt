@@ -4,8 +4,11 @@
 
 ## Sobre
 
-O **Natal em Canção** permite que qualquer pessoa responda em cerca de 2 minutos a perguntas sobre as tradições, emoções, ritmo musical e lembranças da sua família para encomendar uma canção exclusiva de Natal em português brasileiro. Responder ao questionário é gratuito e a compra é opcional.
+O **Natal em Canção** permite que qualquer pessoa responda em cerca de 2 minutos a perguntas sobre as tradições, emoções, ritmo musical e lembranças da sua família para encomendar uma canção exclusiva de Natal em português brasileiro. Responder ao questionário é gratuito e a compra é opcional em pagamento único, com garantia legal de 7 dias (CDC Art. 49).
 
-## Página Principal
+## Páginas
 
-- [Natal em Canção](https://quiz-natal.pages.dev/): Início do questionário interativo, amostras de ritmos musicais e informações legais.
+- [Natal em Canção](https://quiz-natal.pages.dev/): Início do questionário interativo e amostras de ritmos musicais.
+- [Política de Privacidade](https://quiz-natal.pages.dev/privacidade.html): Tratamento de dados pessoais e direitos do titular conforme a LGPD.
+- [Termos de Uso e Política de Reembolso](https://quiz-natal.pages.dev/termos.html): Condições do serviço, pagamento único, entrega digital e garantia de 7 dias.
+- [Contato e Atendimento](https://quiz-natal.pages.dev/contato.html): Canais oficiais de suporte, identificação empresarial e formulário de contato.
