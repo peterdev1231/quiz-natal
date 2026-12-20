@@ -1,0 +1,15 @@
+Crie um site completo em HTML, CSS e JavaScript puros, em português brasileiro, para dar de presente uma música de Natal personalizada para a família. Antes de escrever código, percorra https://suacancao.itshistory.online/ até a oferta com dados fictícios. Preserve a ordem, as escolhas, a brevidade das frases e o apelo emocional. Escreva como alguém da família ajudando a preparar uma surpresa. O cliente só responde perguntas. Uma IA escreverá a letra e outra cantará, com duração pretendida de 150 a 180 segundos.
+
+Abertura fora da contagem. Crie uma marca original, selo de edição natalina, uma cena de família brasileira reunida ouvindo música, promessa de transformar as lembranças no presente que todos vão querer ouvir de novo, botão “Quero criar minha música” e estimativa de 2 minutos. Mostre que responder é grátis e a compra é opcional.
+Use oito telas com barra de progresso, “Passo X de 8” e Voltar sem perder dados.
+1. Como vocês vivem o Natal? Católico, evangélico ou em família sem tema religioso. Dê exemplos breves.
+2. Quem vai dar o presente? Nome e sobrenome da família, com título atualizado “O Natal da Família Silva”.
+3. Como é sua família? Escolha múltipla, com 14 respostas curtas sobre união, tamanho, alegria, distância, fé e costumes.
+4. O que acontece no Natal de vocês? Seis opções ilustradas em grade para ceia, árvore, oração, presépio, presentes e amigo secreto.
+5. Que emoção a música deve passar? Pode marcar alegria, arrepio, ternura, fé e gratidão.
+6. Qual ritmo toca em casa? Canção católica, gospel, hino, romântica antiga, sertanejo raiz ou clássico natalino. Em cada linha, separar a seleção do botão de ouvir e parar uma amostra instrumental real de 15 segundos. Não tocar duas ao mesmo tempo.
+7. Voz feminina ou masculina.
+8. Lembrança ou desejo de Ano Novo opcional, com exemplo cotidiano e possibilidade de pular.
+Depois reúna as duas perguntas da referência sobre tocar na ceia e enviar no grupo, sem criar esperas artificiais. Mostre capa e título personalizados, nome de quem presenteia, ritmo, voz e emoção. Permita revisar e editar. Explique os itens da oferta, música e letra para cantar junto. Valor de demonstração editável R$ 19,90, pagamento único. Inclua dúvidas frequentes. Evite depoimentos inventados, cronômetros e status de geração falsos. Separe modo demonstração e checkout real. Prepare envio dos dados para servidor sem expor chaves. Não cobre nem envie dados no modo local.
+
+Crie arte original com gerador de imagens. Direção de cartão natalino sofisticado em marfim, pinho, vermelho e ouro antigo. Títulos expressivos e texto legível para pessoas de 60 anos. Alvos de toque grandes, foco visível, seleção inequívoca, validação gentil e suporte a movimento reduzido. Otimize para celular e desktop. Entregue pasta autocontida com imagens, som, código e instruções. Teste o percurso completo, edição, áudio e telas pequenas. Informe o que depende de integração real.
