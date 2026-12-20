@@ -1,0 +1,11 @@
+# Natal em Canção
+
+> Questionário interativo em português para criar uma música de Natal personalizada com o nome e as lembranças da família.
+
+## Sobre
+
+O **Natal em Canção** permite que qualquer pessoa responda em cerca de 2 minutos a perguntas sobre as tradições, emoções, ritmo musical e lembranças da sua família para encomendar uma canção exclusiva de Natal em português brasileiro. Responder ao questionário é gratuito e a compra é opcional.
+
+## Página Principal
+
+- [Natal em Canção](https://quiz-natal.pages.dev/): Início do questionário interativo, amostras de ritmos musicais e informações legais.

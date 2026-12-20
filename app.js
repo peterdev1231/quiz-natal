@@ -529,15 +529,21 @@ function renderHero() {
 
       <div class="hero-media">
         <figure class="hero-frame">
-          <img
-            src="media/familia.webp"
-            srcset="media/familia-sm.webp 560w, media/familia.webp 900w"
-            sizes="(max-width: 720px) 78vw, 490px"
-            width="900"
-            height="900"
-            decoding="async"
-            fetchpriority="high"
-            alt="Três gerações de uma família brasileira cantando ao som do violão junto à árvore de Natal.">
+          <picture>
+            <source
+              type="image/avif"
+              srcset="media/familia-480.avif 480w, media/familia-640.avif 640w, media/familia.avif 900w"
+              sizes="(max-width: 860px) 280px, 468px">
+            <img
+              src="media/familia.webp"
+              srcset="media/familia-sm.webp 480w, media/familia-640.webp 640w, media/familia.webp 900w"
+              sizes="(max-width: 860px) 280px, 468px"
+              width="900"
+              height="900"
+              decoding="async"
+              fetchpriority="high"
+              alt="Três gerações de uma família brasileira cantando ao som do violão junto à árvore de Natal.">
+          </picture>
         </figure>
       </div>
 
@@ -1005,11 +1011,44 @@ function renderDemoConfirmation() {
   `;
 }
 
-function render({ skipHistory = false, replaceHistory = false } = {}) {
+let quizStylesLoaded = false;
+function ensureQuizStyles() {
+  if (quizStylesLoaded || document.querySelector('link[data-quiz-css]')) {
+    quizStylesLoaded = true;
+    return;
+  }
+  quizStylesLoaded = true;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = 'quiz.min.css?v=1';
+  link.dataset.quizCss = '1';
+  document.head.appendChild(link);
+}
+
+let natalPrefetched = false;
+function prefetchSecondaryAssets() {
+  if (natalPrefetched) return;
+  natalPrefetched = true;
+  const img = new Image();
+  img.src = 'media/natal.webp';
+}
+
+function render({ skipHistory = false, replaceHistory = false, initial = false } = {}) {
   clearTimeout(state.autoAdvanceTimer);
   stopSample();
 
   document.body.dataset.step = String(state.step);
+
+  if (state.step > 0) {
+    ensureQuizStyles();
+    prefetchSecondaryAssets();
+  }
+
+  // Preserva o Hero estático já renderizado no HTML na carga inicial (zero CLS / zero re-render LCP)
+  if (initial && state.step === 0 && !(hasProgress() && cleanSurname(state.data.familia)) && $('form[data-step="0"]', mainEl)) {
+    CONFIG.onEvent('step_view', { step: 0 });
+    return;
+  }
 
   let content = '';
   if (state.step === 0) {
@@ -1409,6 +1448,7 @@ function openLegalModal(topic) {
   const chosen = sections[topic];
   if (!chosen || !legalDialog) return;
 
+  ensureQuizStyles();
   legalTitle.textContent = chosen.title;
   legalBody.innerHTML = chosen.html;
   if (typeof legalDialog.showModal === 'function') {
@@ -1428,25 +1468,27 @@ if (legalClose && legalDialog) {
 }
 
 /* ==========================================================================
-   Inicialização & Prefetch silencioso das ilustrações
+   Inicialização & Prefetch sob demanda na primeira intenção de uso
    ========================================================================== */
 
-function prefetchSecondaryAssets() {
-  const preload = () => {
-    const img = new Image();
-    img.src = 'media/natal.webp';
-  };
-  if ('requestIdleCallback' in window) {
-    requestIdleCallback(preload, { timeout: 2000 });
-  } else {
-    setTimeout(preload, 800);
-  }
-}
+const warmAssets = () => {
+  ensureQuizStyles();
+  prefetchSecondaryAssets();
+};
+['pointerdown', 'touchstart', 'focusin'].forEach(evt => {
+  mainEl.addEventListener(evt, warmAssets, { once: true, passive: true });
+});
+document.querySelectorAll('[data-legal]').forEach(btn => {
+  btn.addEventListener('pointerenter', ensureQuizStyles, { once: true, passive: true });
+  btn.addEventListener('touchstart', ensureQuizStyles, { once: true, passive: true });
+});
 
 const restored = loadState();
+if (state.step > 0) {
+  ensureQuizStyles();
+}
 syncHistory(state.step, true);
-render({ skipHistory: true });
+render({ skipHistory: true, initial: true });
 if (restored && state.step > 0) {
   showToast('Suas respostas foram recuperadas.');
 }
-prefetchSecondaryAssets();
