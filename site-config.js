@@ -10,6 +10,10 @@ window.SITE_CONFIG = {
   preco: 2990,
   /** Rota HTTPS do servidor que cria o pedido e retorna { checkoutUrl: "https://..." } */
   endpoint: '',
+  /** Link do checkout da Payt (https://...). Preenchido, o botão da oferta abre este link e repassa as UTMs do anúncio */
+  checkoutUrl: '',
+  /** Prévia de 30 segundos com o sobrenome (functions/api/previa.js). Use ativa: false para voltar ao fluxo sem prévia */
+  previa: { ativa: true, endpoint: '/api/previa' },
   /** Duração alvo da música gerada no servidor (segundos) */
   duracao: 165,
   idioma: 'pt-BR',

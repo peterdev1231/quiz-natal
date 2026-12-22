@@ -9,6 +9,8 @@ const DEFAULT_CONFIG = {
   anterior: 9719,
   preco: 2990,
   endpoint: '',
+  checkoutUrl: '',
+  previa: { ativa: true, endpoint: '/api/previa' },
   duracao: 165,
   idioma: 'pt-BR',
   autoAdvanceMs: 320,
@@ -40,6 +42,15 @@ const CONFIG = {
   ...(window.SITE_CONFIG || {}),
   legal: { ...DEFAULT_CONFIG.legal, ...((window.SITE_CONFIG && window.SITE_CONFIG.legal) || {}) }
 };
+
+// A prévia fica entre a revisão (9) e a oferta (10). O número quebrado mantém os
+// rascunhos salvos, os estilos por data-step e os eventos de métricas já em uso.
+const PREVIA = 9.5;
+
+const previaLigada = () =>
+  Boolean(CONFIG.previa && CONFIG.previa.ativa) && location.protocol !== 'file:';
+
+const hasCheckout = () => Boolean(CONFIG.checkoutUrl || CONFIG.endpoint);
 
 /* ==========================================================================
    Definição declarativa das 8 etapas do quiz
@@ -178,10 +189,7 @@ const STEPS = [
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const mainEl = $('#app');
-const bgAudio = $('#music');
 const sampleAudio = $('#sample');
-const soundBtn = $('#sound');
-const soundText = $('#soundText');
 const toastEl = $('#toast');
 
 const createEmptyData = () => ({
@@ -191,6 +199,20 @@ const createEmptyData = () => ({
   ceia: '',
   grupo: '',
   respostas: {}
+});
+
+const createEmptyPreview = () => ({
+  status: 'convite', // convite | gerando | pronta | falhou
+  chave: '',
+  motivo: '',
+  versos: [],
+  url: '',
+  onda: '',
+  inicio: 0,
+  letraEm: 0,
+  estreia: false,
+  ouviu: false,
+  controle: null
 });
 
 const generateRequestId = () => {
@@ -208,13 +230,15 @@ const state = {
   direction: 'fwd',
   editing: false,
   previousSnapshot: null,
-  bgActive: false,
-  bgWasActiveBeforeHide: false,
   playingBtn: null,
   playToken: 0,
   autoAdvanceTimer: null,
   toastTimer: null,
   submitting: false,
+  previa: createEmptyPreview(),
+  previaSalva: null,
+  estudioTimer: null,
+  esperaTimer: null,
   data: createEmptyData()
 };
 
@@ -229,10 +253,68 @@ const esc = value =>
 const formatCurrency = cents =>
   'R$ ' + (cents / 100).toFixed(2).replace('.', ',');
 
+const semAcento = texto => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+const PARTICULAS = new Set(['de', 'da', 'do', 'das', 'dos']);
+// Começo de sobrenomes de duas palavras: Castelo Branco, Vilas Boas, Espírito Santo, Santa Cruz
+const COMPOSTOS = new Set(['castelo', 'vila', 'vilas', 'villa', 'villas', 'espirito', 'santa', 'sao', 'corte']);
+const SUFIXOS = new Set(['filho', 'filha', 'junior', 'jr', 'jr.', 'neto', 'neta', 'sobrinho']);
+const PRENOMES = new Set((
+  'ana maria jose joao antonio francisco carlos paulo pedro lucas luiz luis marcos gabriel rafael daniel marcelo ' +
+  'bruno eduardo felipe rodrigo victor vitor mateus matheus gustavo guilherme leonardo diego fernando ricardo ' +
+  'roberto sergio andre fabio juliana marcia adriana fernanda patricia aline sandra camila amanda bruna jessica ' +
+  'leticia julia luciana vanessa mariana gabriela vera vitoria larissa claudia beatriz rita sonia renata eliane'
+).split(' '));
+
+/**
+ * Sobrenome que a música canta. Se a pessoa escrever o nome completo,
+ * fica só o último sobrenome: "Victor Marques Freire" vira "Freire".
+ * Dois sobrenomes escritos sozinhos ("Marques Freire") são mantidos.
+ */
 const cleanSurname = raw => {
-  const trimmed = String(raw || '').trim();
-  const withoutPrefix = trimmed.replace(/^fam[ií]lia\s+/i, '').trim();
-  return withoutPrefix || trimmed;
+  const original = String(raw || '').trim().replace(/\s+/g, ' ');
+  let texto = original.replace(/^(?:a\s+)?fam[ií]lia\s+/i, '').replace(/^os\s+/i, '').replace(/\s*[&+/]\s*/g, ' e ').trim();
+  if (!texto) return original;
+
+  // "FREIRE" ou "freire" viram "Freire"
+  if (texto === texto.toUpperCase() || texto === texto.toLowerCase()) {
+    texto = texto.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, antes, letra) => antes + letra.toUpperCase())
+      .replace(/(^|\s)(De|Da|Do|Das|Dos|E)(?=\s)/g, m => m.toLowerCase());
+  }
+
+  // Agrupa as palavras: "dos Santos", "Castelo Branco" e "Souza e Silva" contam como um sobrenome só
+  const partes = [];
+  let inicio = '';
+  let juntar = false;
+  for (const palavra of texto.split(' ')) {
+    const chave = semAcento(palavra);
+    if (chave === 'e' && partes.length && !inicio) {
+      juntar = true;
+    } else if (PARTICULAS.has(chave) || COMPOSTOS.has(chave)) {
+      inicio += `${palavra} `;
+    } else {
+      if (juntar) partes.push(`${partes.pop()} e ${inicio}${palavra}`);
+      else partes.push(inicio + palavra);
+      inicio = '';
+      juntar = false;
+    }
+  }
+  // Sobrou "Vila" ou "Castelo" sozinho no fim; partícula solta é descartada
+  const resto = inicio.trim();
+  if (resto && !PARTICULAS.has(semAcento(resto))) partes.push(resto);
+  if (partes.length < 2) return partes[0] || texto;
+
+  const primeiroNome = semAcento(getFirstName(state.data.nome));
+  const ehPrenome = parte => {
+    const chave = semAcento(parte.split(' ')[0]);
+    return chave === primeiroNome || PRENOMES.has(chave);
+  };
+
+  if (SUFIXOS.has(semAcento(partes[partes.length - 1])) && !(partes.length === 2 && ehPrenome(partes[0]))) partes.pop();
+
+  const nomeCompleto = partes.length > 2 || (partes.length === 2 && ehPrenome(partes[0]));
+  // "Maria da Silva" vira "Família Silva", como se fala
+  return nomeCompleto ? partes[partes.length - 1].replace(/^(?:d[aeo]s?)\s+/i, '') : partes.join(' ');
 };
 
 const getFirstName = raw =>
@@ -255,8 +337,11 @@ const hasProgress = () =>
    ========================================================================== */
 
 const ICONS = {
+  download: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></svg>',
+  lock: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 5.25a1 1 0 0 1 1.52-.85l10.2 6.75a1 1 0 0 1 0 1.7L9.02 19.6a1 1 0 0 1-1.52-.85V5.25Z"/></svg>',
+  pausa: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.4" height="14" rx="1.5"/><rect x="13.6" y="5" width="4.4" height="14" rx="1.5"/></svg>',
   stop: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
   clock: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>',
   shield: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 5.5v6c0 5 3.6 8.6 8 10.5 4.4-1.9 8-5.5 8-10.5v-6L12 2Z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg>',
@@ -300,6 +385,9 @@ function saveState() {
         furthestStep: state.furthestStep,
         requestId: state.requestId,
         data: state.data,
+        previa: state.previa.status === 'pronta'
+          ? { chave: state.previa.chave, versos: state.previa.versos, ouviu: state.previa.ouviu }
+          : state.previaSalva,
         savedAt: Date.now()
       })
     );
@@ -312,6 +400,7 @@ function loadState() {
   try {
     if (location.search.includes('reset=1')) {
       localStorage.removeItem(CONFIG.storageKey);
+      descartarPrevia();
       return false;
     }
     const raw = localStorage.getItem(CONFIG.storageKey);
@@ -326,6 +415,9 @@ function loadState() {
     state.data = { ...createEmptyData(), ...parsed.data, respostas: { ...(parsed.data.respostas || {}) } };
     if (typeof parsed.requestId === 'string' && parsed.requestId) {
       state.requestId = parsed.requestId;
+    }
+    if (parsed.previa && typeof parsed.previa.chave === 'string' && Array.isArray(parsed.previa.versos)) {
+      state.previaSalva = parsed.previa;
     }
     const hasNames = Boolean(state.data.nome.trim() && state.data.familia.trim());
     if (typeof parsed.furthestStep === 'number' && parsed.furthestStep >= 1 && parsed.furthestStep <= 10) {
@@ -353,7 +445,7 @@ function clearSavedState() {
 
 function syncHistory(step, replace = false) {
   try {
-    const hash = step === 0 ? '#inicio' : `#etapa-${step}`;
+    const hash = step === 0 ? '#inicio' : step === PREVIA ? '#previa' : `#etapa-${step}`;
     if (replace) {
       history.replaceState({ step, depth: state.historyDepth }, '', hash);
     } else {
@@ -395,15 +487,18 @@ function showToast(message) {
 }
 
 /* ==========================================================================
-   Controlador de Áudio (Trilha ambiente + Amostras 15s com barra de progresso)
+   Controlador de Áudio (Amostras 15s e prévia, com barra de progresso)
    ========================================================================== */
+
+const PLAYER_BOX = '.track, .gift-card, .previa-card';
 
 function resetPlayButton(btn) {
   if (!btn) return;
   const caption = btn.dataset.caption || 'Ouvir 15 s';
-  btn.innerHTML = `${ICONS.play}<span>${caption}</span>`;
+  // O play grande da prévia só tem ícones, que o CSS troca
+  if (!btn.matches('.previa-play')) btn.innerHTML = `${ICONS.play}<span>${caption}</span>`;
   btn.setAttribute('aria-pressed', 'false');
-  const container = btn.closest('.track, .gift-card');
+  const container = btn.closest(PLAYER_BOX);
   if (container) {
     container.classList.remove('is-playing', 'is-loading');
     const bar = $('.track-progress > i', container);
@@ -423,21 +518,6 @@ function stopSample() {
     resetPlayButton(state.playingBtn);
     state.playingBtn = null;
   }
-  if (state.bgActive) {
-    bgAudio.play().catch(() => setAmbientSound(false));
-  }
-}
-
-function setAmbientSound(enabled) {
-  state.bgActive = Boolean(enabled);
-  soundBtn.setAttribute('aria-pressed', String(state.bgActive));
-  soundText.textContent = state.bgActive ? 'Pausar som' : 'Ativar som';
-  bgAudio.volume = 0.22;
-  if (!state.bgActive) {
-    bgAudio.pause();
-  } else {
-    stopSample();
-  }
 }
 
 function formatRemaining(seconds) {
@@ -446,22 +526,25 @@ function formatRemaining(seconds) {
 }
 
 function toggleSample(btn) {
+  if (btn.matches('.previa-play')) {
+    alternarPrevia(btn);
+    return;
+  }
   const isSame = btn === state.playingBtn;
   stopSample();
   if (isSame) return;
 
-  bgAudio.pause();
   const token = ++state.playToken;
   state.playingBtn = btn;
 
-  const container = btn.closest('.track, .gift-card');
+  const container = btn.closest(PLAYER_BOX);
   if (container) container.classList.add('is-playing', 'is-loading');
   btn.setAttribute('aria-pressed', 'true');
   btn.innerHTML = `${eqBars}<span>Abrindo...</span>`;
 
   const idx = btn.dataset.play;
-  sampleAudio.src = `media/${idx}.mp3`;
-  CONFIG.onEvent('audio_play', { sample: idx, step: state.step });
+  sampleAudio.src = idx === 'previa' ? state.previa.url : `media/${idx}.mp3`;
+  CONFIG.onEvent(idx === 'previa' ? 'preview_play' : 'audio_play', { sample: idx, step: state.step });
 
   sampleAudio.play().then(() => {
     if (token !== state.playToken || state.playingBtn !== btn) return;
@@ -474,30 +557,41 @@ function toggleSample(btn) {
   });
 }
 
-soundBtn.addEventListener('click', () => setAmbientSound(!state.bgActive));
-
 sampleAudio.addEventListener('timeupdate', () => {
   if (!state.playingBtn) return;
   const duration = Number.isFinite(sampleAudio.duration) && sampleAudio.duration > 0 ? sampleAudio.duration : 15;
   const pct = Math.min(100, Math.max(0, (sampleAudio.currentTime / duration) * 100));
-  const container = state.playingBtn.closest('.track, .gift-card');
+  const container = state.playingBtn.closest(PLAYER_BOX);
   if (container) {
     const bar = $('.track-progress > i', container);
     if (bar) bar.style.setProperty('--progress', `${pct.toFixed(1)}%`);
   }
+  if (state.playingBtn.matches('.previa-play')) acompanharPrevia(sampleAudio.currentTime, duration);
   const span = $('span:last-child', state.playingBtn);
   if (span && !container?.classList.contains('is-loading')) {
     span.textContent = formatRemaining(duration - sampleAudio.currentTime);
   }
 });
 
-sampleAudio.addEventListener('ended', stopSample);
+sampleAudio.addEventListener('ended', () => {
+  const eraPrevia = state.playingBtn?.matches('.previa-play');
+  stopSample();
+  if (eraPrevia) {
+    CONFIG.onEvent('preview_end', {});
+    liberarOferta();
+  }
+});
+
+sampleAudio.addEventListener('play', pintarPrevia);
+sampleAudio.addEventListener('pause', pintarPrevia);
 
 sampleAudio.addEventListener('error', () => {
   stopSample();
+  // Se o áudio não abrir, a pessoa não pode ficar presa sem o botão
+  liberarOferta();
   const errEl = $('#error');
   if (errEl) {
-    errEl.textContent = 'O áudio não abriu. Confira os arquivos da pasta media.';
+    errEl.textContent = 'O áudio não abriu. Toque no botão para tentar de novo.';
   } else {
     showToast('Não foi possível abrir o áudio.');
   }
@@ -505,14 +599,512 @@ sampleAudio.addEventListener('error', () => {
 
 // Pausa educadamente quando o usuário troca de aba ou bloqueia o celular
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    state.bgWasActiveBeforeHide = state.bgActive;
-    if (state.playingBtn) stopSample();
-    if (state.bgActive) bgAudio.pause();
-  } else if (state.bgWasActiveBeforeHide && state.bgActive) {
-    bgAudio.play().catch(() => setAmbientSound(false));
-  }
+  if (!document.hidden || !state.playingBtn) return;
+  if (state.playingBtn.matches('.previa-play')) sampleAudio.pause();
+  else stopSample();
 });
+
+/* ==========================================================================
+   Prévia personalizada de 30 segundos
+   O servidor (functions/api/previa.js) manda primeiro a letra e depois o áudio.
+   O áudio vive só na memória e no cache do aparelho: não há link de arquivo.
+   ========================================================================== */
+
+/** O botão da oferta aparece quando a música chega a este ponto (0.77 = cerca de 7 s antes do fim) */
+const LIBERA_OFERTA_EM = 0.77;
+/** Sem tocar a música, o botão aparece depois deste tempo */
+const ESPERA_SEM_OUVIR = 40000;
+
+const CACHE_PREVIA = 'natal-previa';
+const CHAVE_CACHE_PREVIA = '/previa-local';
+
+const FRASES_INSTRUMENTO = {
+  'Canção católica': 'Afinando o violão e chamando o coral...',
+  'Louvor gospel': 'Abrindo o piano e as cordas...',
+  'Hino tradicional': 'Enchendo os tubos do órgão...',
+  'Romântica das antigas': 'Afinando o violão da seresta...',
+  'Sertanejo raiz': 'Afinando a viola caipira...',
+  'Natal clássico': 'Reunindo as cordas e os sinos...'
+};
+
+const previaPronta = () =>
+  state.previa.status === 'pronta' && state.previa.chave === chaveDaPrevia();
+
+function chaveDaPrevia() {
+  return JSON.stringify([
+    cleanSurname(state.data.familia),
+    state.data.memoria.trim(),
+    STEPS.slice(1).map(s => state.data.respostas[s.key] || [])
+  ]);
+}
+
+function base64ParaBytes(texto) {
+  const binario = atob(texto);
+  const bytes = new Uint8Array(binario.length);
+  for (let i = 0; i < binario.length; i += 1) bytes[i] = binario.charCodeAt(i);
+  return bytes;
+}
+
+/** Lê o fluxo do servidor: eventos nossos ({versos}) e pedaços de áudio da OpenRouter. */
+async function lerFluxoDaPrevia(corpo, aoReceberVersos) {
+  const leitor = corpo.getReader();
+  const decodificador = new TextDecoder();
+  const pedacos = [];
+  let total = 0;
+  let resto = '';
+
+  const tratarLinha = linha => {
+    if (!linha.startsWith('data:')) return;
+    const texto = linha.slice(5).trim();
+    if (!texto || texto === '[DONE]') return;
+    const dados = JSON.parse(texto);
+    if (dados.erro || dados.error) throw new Error('falhou');
+    if (dados.versos) aoReceberVersos(dados.versos);
+    const audio = dados.choices?.[0]?.delta?.audio?.data;
+    if (audio) {
+      // Cada pedaço é um base64 completo: decodifica um por um
+      const bytes = base64ParaBytes(audio);
+      pedacos.push(bytes);
+      total += bytes.length;
+    }
+  };
+
+  for (;;) {
+    const { done, value } = await leitor.read();
+    if (done) break;
+    const linhas = (resto + decodificador.decode(value, { stream: true })).split('\n');
+    resto = linhas.pop();
+    linhas.forEach(tratarLinha);
+  }
+  tratarLinha(resto);
+
+  if (total < 40000) throw new Error('falhou');
+  const inicio = String.fromCharCode(...pedacos[0].slice(0, 4));
+  return new Blob(pedacos, { type: inicio === 'RIFF' ? 'audio/wav' : 'audio/mpeg' });
+}
+
+/** Desenha a onda sonora real da música, como máscara para a barra de progresso. */
+async function desenharOnda(blob) {
+  const BARRAS = 44;
+  let alturas = Array.from({ length: BARRAS }, (_, i) => 0.45 + 0.35 * Math.abs(Math.sin(i * 1.7)));
+  try {
+    const Contexto = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const audio = await new Contexto(1, 44100, 44100).decodeAudioData(await blob.arrayBuffer());
+    const amostras = audio.getChannelData(0);
+    const fatia = Math.floor(amostras.length / BARRAS);
+    const energia = alturas.map((_, i) => {
+      let soma = 0;
+      for (let j = i * fatia; j < (i + 1) * fatia; j += 16) soma += amostras[j] * amostras[j];
+      return Math.sqrt(soma / (fatia / 16));
+    });
+    const maior = Math.max(...energia) || 1;
+    alturas = energia.map(e => Math.max(0.12, e / maior));
+  } catch {
+    // Sem decodificação, fica o desenho padrão
+  }
+  const barras = alturas
+    .map((h, i) => `<rect x="${i * 6 + 1}" y="${(20 - h * 19).toFixed(1)}" width="3.6" height="${(h * 38).toFixed(1)}" rx="1.8"/>`)
+    .join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${BARRAS * 6} 40" preserveAspectRatio="none">${barras}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
+async function abrirPrevia(blob, dados) {
+  const onda = await desenharOnda(blob);
+  state.previa = {
+    ...createEmptyPreview(),
+    ...dados,
+    status: 'pronta',
+    url: URL.createObjectURL(blob),
+    onda
+  };
+}
+
+async function gerarPrevia() {
+  state.previa.controle?.abort();
+  if (state.previa.url) URL.revokeObjectURL(state.previa.url);
+
+  const controle = new AbortController();
+  const chave = chaveDaPrevia();
+  state.previa = { ...createEmptyPreview(), status: 'gerando', chave, controle, inicio: Date.now() };
+  state.previaSalva = null;
+  CONFIG.onEvent('preview_start', {});
+
+  const prazo = setTimeout(() => controle.abort(), 110000);
+  try {
+    const resposta = await fetch(CONFIG.previa.endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      // O nome de quem presenteia não é necessário para a prévia, então não é enviado
+      body: JSON.stringify({
+        requestId: state.requestId,
+        familia: cleanSurname(state.data.familia),
+        memoria: state.data.memoria.trim(),
+        respostas: state.data.respostas
+      }),
+      signal: controle.signal
+    });
+    if (!resposta.ok) {
+      const { erro } = await resposta.json().catch(() => ({}));
+      throw new Error(erro || 'falhou');
+    }
+
+    const blob = await lerFluxoDaPrevia(resposta.body, versos => {
+      if (state.previa.controle !== controle) return;
+      state.previa.versos = versos.map(String).slice(0, 8);
+      state.previa.letraEm = Date.now();
+      if (state.step === PREVIA) mostrarLetraNoEstudio();
+    });
+    if (state.previa.controle !== controle) return;
+
+    const { versos, inicio } = state.previa;
+    await abrirPrevia(blob, { chave, versos, estreia: true, controle });
+    if (state.previa.controle !== controle) return;
+    CONFIG.onEvent('preview_ready', { segundos: Math.round((Date.now() - inicio) / 1000) });
+    guardarPreviaNoAparelho(blob);
+    saveState();
+    aoTerminarPrevia();
+  } catch (erro) {
+    if (state.previa.controle !== controle) return;
+    const motivo = ['limite', 'limite_pessoa', 'desligada'].includes(erro.message) ? erro.message : 'falhou';
+    state.previa = { ...createEmptyPreview(), status: 'falhou', chave, motivo };
+    CONFIG.onEvent('preview_fail', { motivo });
+    if (state.step === PREVIA) render({ skipHistory: true });
+  } finally {
+    clearTimeout(prazo);
+  }
+}
+
+function aoTerminarPrevia() {
+  if (state.step === PREVIA) {
+    // Fecha o anel antes de revelar o player
+    clearInterval(state.estudioTimer);
+    const estudio = $('.estudio', mainEl);
+    if (!estudio) {
+      render({ skipHistory: true });
+      return;
+    }
+    estudio.classList.add('is-pronta');
+    $('.anel-avanco', estudio)?.style.setProperty('stroke-dashoffset', '0');
+    const fase = $('#estudioFase', estudio);
+    if (fase) fase.textContent = 'Ficou pronta!';
+    setTimeout(() => {
+      if (state.step === PREVIA && $('.estudio', mainEl)) render({ skipHistory: true });
+    }, 1100);
+    return;
+  }
+  if (state.step === 10) {
+    // Já está na oferta: troca só o player, sem mexer na rolagem
+    const barra = $('.listen-bar', mainEl);
+    if (barra && !state.playingBtn) barra.outerHTML = renderListenBar({});
+  }
+  if (state.step >= 9 && state.step <= 10) showToast('Sua prévia ficou pronta!');
+}
+
+async function guardarPreviaNoAparelho(blob) {
+  try {
+    const cache = await caches.open(CACHE_PREVIA);
+    await cache.put(CHAVE_CACHE_PREVIA, new Response(blob));
+  } catch {
+    // Sem cache (modo privado): a prévia vale até recarregar a página
+  }
+}
+
+async function recuperarPrevia() {
+  const salva = state.previaSalva;
+  if (!salva || salva.chave !== chaveDaPrevia()) return;
+  try {
+    const cache = await caches.open(CACHE_PREVIA);
+    const guardada = await cache.match(CHAVE_CACHE_PREVIA);
+    if (!guardada) return;
+    await abrirPrevia(await guardada.blob(), { chave: salva.chave, versos: salva.versos, ouviu: Boolean(salva.ouviu) });
+  } catch {
+    // Segue para o convite de gerar de novo
+  }
+}
+
+function descartarPrevia() {
+  state.previa.controle?.abort();
+  if (state.previa.url) URL.revokeObjectURL(state.previa.url);
+  state.previa = createEmptyPreview();
+  state.previaSalva = null;
+  if (window.caches) caches.delete(CACHE_PREVIA).catch(() => {});
+}
+
+/** Play e pausa da prévia: continua de onde parou, sem voltar ao começo. */
+function alternarPrevia(btn) {
+  if (state.playingBtn !== btn) {
+    stopSample();
+    state.playingBtn = btn;
+    sampleAudio.src = state.previa.url;
+    CONFIG.onEvent('preview_play', { step: state.step });
+  } else if (!sampleAudio.paused) {
+    sampleAudio.pause();
+    return;
+  }
+  const token = state.playToken;
+  sampleAudio.play().catch(erro => {
+    // Pausar logo depois do play também cai aqui, e não é falha
+    if (erro.name === 'AbortError') return;
+    if (token === state.playToken && state.playingBtn === btn) stopSample();
+  });
+}
+
+/** Ajusta a tela ao tocar e pausar: luz da página, ícone e espera do botão. */
+function pintarPrevia() {
+  const btn = $('.previa-play', mainEl);
+  const tocando = Boolean(btn) && state.playingBtn === btn && !sampleAudio.paused;
+  document.body.classList.toggle('luz-baixa', tocando);
+  if (!btn) return;
+  btn.setAttribute('aria-pressed', String(tocando));
+  btn.setAttribute('aria-label', tocando ? 'Pausar a música' : 'Ouvir a música da sua família');
+  const cartao = btn.closest('.previa-card');
+  cartao.classList.toggle('is-playing', tocando);
+  if (tocando) cartao.classList.add('is-iniciada');
+  if (!state.playingBtn) acompanharPrevia(0, 30);
+  agendarLiberacao(tocando);
+}
+
+/** Acende a letra junto com a música e libera a oferta quase no fim. */
+function acompanharPrevia(tempo, duracao) {
+  const cartao = $('.previa-card', mainEl);
+  if (!cartao) return;
+  const relogio = $('.previa-agora', cartao);
+  if (relogio) relogio.textContent = `0:${String(Math.min(30, Math.floor(tempo))).padStart(2, '0')}`;
+  const versos = [...cartao.querySelectorAll('.versos p')];
+  const atual = Math.floor((tempo / duracao) * versos.length);
+  versos.forEach((verso, i) => {
+    verso.classList.toggle('is-cantada', i < atual);
+    verso.classList.toggle('is-agora', i === atual && Boolean(state.playingBtn));
+  });
+  if (tempo / duracao >= LIBERA_OFERTA_EM) liberarOferta();
+}
+
+/** Quem não consegue ou não quer ouvir também precisa de um caminho até a oferta. */
+function agendarLiberacao(tocando = false) {
+  clearTimeout(state.esperaTimer);
+  if (!tocando && !state.previa.ouviu) state.esperaTimer = setTimeout(liberarOferta, ESPERA_SEM_OUVIR);
+}
+
+function liberarOferta() {
+  const cartao = $('.previa-card', mainEl);
+  if (!cartao || state.previa.ouviu) return;
+  clearTimeout(state.esperaTimer);
+  state.previa.ouviu = true;
+  saveState();
+  CONFIG.onEvent('preview_unlock', {});
+  cartao.classList.add('is-ouvida');
+  const oferta = $('.previa-oferta', cartao);
+  oferta.inert = false;
+  setTimeout(() => oferta.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 650);
+}
+
+/* ---------- Telas da prévia ---------- */
+
+function renderListenBar({ ritmo, voz, tom, sample }) {
+  const pronta = previaPronta();
+  const titulo = pronta ? 'A prévia da sua família' : ritmo;
+  const detalhe = pronta ? '30 segundos da sua música' : `${voz} · ${tom}`;
+  const legenda = pronta ? 'Ouvir prévia' : 'Ouvir exemplo';
+  return `
+    <div class="listen-bar">
+      <div class="listen-info">
+        <b>${esc(titulo)}</b>
+        <span>${esc(detalhe)}</span>
+      </div>
+      <button
+        type="button"
+        class="play-btn"
+        data-play="${pronta ? 'previa' : sample}"
+        data-caption="${legenda}"
+        aria-label="${pronta ? 'Ouvir ou parar a prévia da sua música' : `Ouvir ou parar exemplo de ${esc(ritmo)} de 15 segundos`}"
+        aria-pressed="false">
+        ${ICONS.play}<span>${legenda}</span>
+      </button>
+      <span class="track-progress" aria-hidden="true"><i></i></span>
+    </div>
+  `;
+}
+
+function renderPrevia() {
+  const { status } = state.previa;
+  if (status === 'gerando') return renderEstudio();
+  if (previaPronta()) return renderPlayerDaPrevia();
+  if (status === 'falhou') return renderPreviaIndisponivel();
+  return renderConviteDaPrevia();
+}
+
+const navDaPrevia = () => `<div class="nav">${backButton()}</div>`;
+
+function renderEstudio() {
+  const familia = esc(cleanSurname(state.data.familia));
+  const ingredientes = [
+    ...getSelected(4).slice(0, 2),
+    ...getSelected(3).slice(0, 2),
+    getSelected(6)[0],
+    getSelected(7)[0],
+    state.data.memoria.trim() ? 'A sua lembrança' : ''
+  ].filter(Boolean);
+
+  return `
+    ${navDaPrevia()}
+    <section class="estudio">
+      <div class="estudio-palco" aria-hidden="true">
+        <svg class="estudio-anel" viewBox="0 0 200 200">
+          <circle class="anel-trilho" cx="100" cy="100" r="95"/>
+          <circle class="anel-avanco" cx="100" cy="100" r="95" pathLength="100"/>
+        </svg>
+        <div class="estudio-disco"><img src="media/familia-sm.webp" width="120" height="120" alt=""></div>
+        <svg class="estudio-braco" viewBox="0 0 60 110"><circle cx="46" cy="12" r="9"/><path d="M46 12v46L20 92"/><path class="agulha" d="m25 84-11 15"/></svg>
+        <i class="nota">♪</i><i class="nota">♫</i><i class="nota">♪</i><i class="nota">♫</i>
+      </div>
+
+      <h1>A Família ${familia} está virando música</h1>
+      <p class="estudio-fase" id="estudioFase" role="status">Lendo o que você contou...</p>
+
+      <div class="folha" id="estudioFolha">
+        <span class="folha-titulo">O que vai entrar na letra</span>
+        <div class="ingredientes">
+          ${ingredientes.map((item, i) => `<span style="--i:${i}">${esc(item)}</span>`).join('')}
+        </div>
+      </div>
+
+      <button type="button" class="estudio-pular" data-pular-previa hidden>Continuar enquanto grava</button>
+    </section>
+  `;
+}
+
+const linhasDaLetra = versos =>
+  versos.map((verso, i) => `<p style="--i:${i}">${esc(verso)}</p>`).join('');
+
+function mostrarLetraNoEstudio() {
+  const folha = $('#estudioFolha', mainEl);
+  if (!folha || !state.previa.versos.length) return;
+  folha.classList.add('is-letra');
+  folha.innerHTML = `
+    <span class="folha-titulo">O refrão de vocês, saindo do papel</span>
+    <div class="versos">${linhasDaLetra(state.previa.versos)}</div>
+  `;
+}
+
+/** Anima o tempo de espera. O anel nunca chega ao fim antes de a música chegar. */
+function iniciarEstudio() {
+  if (state.previa.status !== 'gerando') return;
+  if (state.previa.letraEm) mostrarLetraNoEstudio();
+
+  const ritmo = getSelected(6)[0];
+  const voz = getSelected(7)[0] === 'Voz masculina' ? 'O cantor' : 'A cantora';
+  const familia = cleanSurname(state.data.familia);
+  const falas = [
+    [0, 'A letra ficou pronta!'],
+    [3, FRASES_INSTRUMENTO[ritmo] || 'Afinando os instrumentos...'],
+    [9, `${voz} está gravando "Família ${familia}"...`],
+    [18, 'Juntando a voz e os instrumentos...'],
+    [27, 'Últimos acordes, já vai tocar...'],
+    [45, 'Está levando um pouco mais que o normal, mas continua gravando.']
+  ];
+
+  const passo = () => {
+    const { inicio, letraEm } = state.previa;
+    const desdeInicio = (Date.now() - inicio) / 1000;
+    const desdeLetra = letraEm ? (Date.now() - letraEm) / 1000 : -1;
+
+    const avanco = letraEm
+      ? 24 + 72 * (1 - Math.exp(-desdeLetra / 14))
+      : 22 * (1 - Math.exp(-desdeInicio / 4));
+    $('.anel-avanco', mainEl)?.style.setProperty('stroke-dashoffset', String(100 - avanco));
+
+    const fase = $('#estudioFase', mainEl);
+    let fala = desdeInicio < 3 ? 'Lendo o que você contou...' : 'Escrevendo o refrão da família...';
+    if (letraEm) fala = falas.filter(([t]) => desdeLetra >= t).pop()[1];
+    if (fase && fase.textContent !== fala) fase.textContent = fala;
+
+    const pular = $('.estudio-pular', mainEl);
+    if (pular && desdeInicio > 50) pular.hidden = false;
+  };
+  passo();
+  state.estudioTimer = setInterval(passo, 500);
+}
+
+function renderPlayerDaPrevia() {
+  const { versos, onda, ouviu, estreia } = state.previa;
+  state.previa.estreia = false;
+
+  return `
+    ${navDaPrevia()}
+    <section class="previa-card${estreia ? ' is-estreia' : ''}${ouviu ? ' is-ouvida' : ''}">
+      <div class="previa-cena" aria-hidden="true">
+        <picture>
+          <source type="image/avif" srcset="media/familia-640.avif 640w, media/familia.avif 900w" sizes="(max-width: 700px) 93vw, 660px">
+          <img src="media/familia-640.webp" width="640" height="640" alt="">
+        </picture>
+        <i class="nota">♪</i><i class="nota">♫</i><i class="nota">♪</i><i class="nota">♫</i>
+      </div>
+
+      <button type="button" class="previa-play" data-play="previa" aria-label="Ouvir a música da sua família" aria-pressed="false">
+        ${ICONS.play}${ICONS.pausa}
+      </button>
+      ${estreia ? `<div class="faiscas" aria-hidden="true">${'<i></i>'.repeat(14)}</div>` : ''}
+
+      <div class="previa-corpo">
+        <p class="previa-de">De ${esc(state.data.nome)}, com carinho</p>
+        <h1>O Natal da Família <em>${esc(cleanSurname(state.data.familia))}</em></h1>
+
+        <div class="versos">${linhasDaLetra(versos)}</div>
+
+        <span class="track-progress onda" aria-hidden="true" style="--onda:${esc(onda)}"><i></i></span>
+        <div class="previa-tempo" aria-hidden="true"><span class="previa-agora">0:00</span><span>0:30</span></div>
+        <p class="previa-dica">Aumente o som e aperte o play</p>
+
+        <div class="previa-oferta"${ouviu ? '' : ' inert'}>
+          <div>
+            <p class="previa-gancho">Quer ouvir a música inteira?</p>
+            <button class="cta" type="submit">${ICONS.lock}<span>Desbloquear a música completa</span></button>
+          </div>
+        </div>
+        <p class="previa-nota">Prévia criada com inteligência artificial</p>
+      </div>
+    </section>
+    <div role="alert" aria-live="polite" class="error-msg" id="error"></div>
+  `;
+}
+
+function renderPreviaIndisponivel() {
+  const ritmo = getSelected(6)[0] || STEPS[6].options[0].value;
+  const ritmoOpt = STEPS[6].options.find(o => o.value === ritmo) || STEPS[6].options[0];
+  const { motivo } = state.previa;
+  const semNovaTentativa = motivo.startsWith('limite');
+  const [titulo, texto] = {
+    limite: ['As prévias grátis de hoje acabaram', 'Suas respostas estão guardadas, e você pode ouvir um exemplo do estilo que escolheu.'],
+    limite_pessoa: ['Você já usou suas prévias grátis de hoje', 'Suas respostas estão guardadas, e a música completa ainda pode ser feita com elas.']
+  }[motivo] || ['Não deu para gravar a prévia agora', 'Suas respostas estão guardadas. Tente de novo ou ouça um exemplo do estilo que você escolheu.'];
+  return `
+    ${navDaPrevia()}
+    <div class="step-head">
+      <h1>${titulo}</h1>
+      <p class="step-sub">${texto}</p>
+    </div>
+    <section class="previa-card">
+      ${renderListenBar({ ritmo, voz: getSelected(7)[0] || '', tom: '15 s', sample: ritmoOpt.sample })}
+      <div class="previa-corpo">
+        ${ctaButton('Ver a música completa e o preço')}
+        ${semNovaTentativa ? '' : '<button type="button" class="btn-secondary" data-tentar-previa>Tentar gravar de novo</button>'}
+      </div>
+    </section>
+    <div role="alert" aria-live="polite" class="error-msg" id="error"></div>
+  `;
+}
+
+function renderConviteDaPrevia() {
+  return `
+    ${navDaPrevia()}
+    <div class="step-head">
+      <h1>Ouça a música da Família ${esc(cleanSurname(state.data.familia))}</h1>
+      <p class="step-sub">A gente grava 30 segundos com o nome de vocês. É grátis e leva menos de um minuto.</p>
+    </div>
+    ${ctaButton('Gravar minha prévia')}
+  `;
+}
 
 /* ==========================================================================
    Renderização de cada tela
@@ -816,7 +1408,8 @@ function renderReview() {
     </div>
 
     <div class="review-optional-note">Essas duas respostas são opcionais.</div>
-    ${ctaButton('Ver o presente e o preço')}
+    ${ctaButton(previaLigada() ? 'Ouvir 30 segundos da minha música' : 'Ver o presente e o preço')}
+    ${previaLigada() ? `<p class="previa-aviso">A prévia é grátis. Suas respostas são enviadas a serviços de inteligência artificial só para criar a música. <a href="${esc(CONFIG.legal.urlPrivacidade)}" target="_blank" rel="noopener">Privacidade</a></p>` : ''}
   `;
 }
 
@@ -856,10 +1449,9 @@ function renderOffer() {
     ? Math.round((economia / CONFIG.anterior) * 100)
     : 0;
 
-  const ctaLabel =
-    familiaRaw.length > 0 && familiaRaw.length <= 13
-      ? `Quero a música da Família ${familia}`
-      : 'Quero a minha música';
+  const ctaLabel = familiaRaw.length > 0 && familiaRaw.length <= 13
+    ? `Quero a música da Família ${familia}`
+    : 'Quero a minha música';
 
   const detalhe = state.data.memoria.trim();
 
@@ -868,6 +1460,10 @@ function renderOffer() {
       'O que está incluído nesse valor?',
       `Uma canção exclusiva de 2min30 a 3 minutos em português brasileiro para a Família ${familia}, com letra e melodia feitas a partir das suas respostas, mais a letra em tamanho grande para cantar junto. O pagamento de ${formatCurrency(CONFIG.preco)} é único.`
     ],
+    ...(previaPronta() ? [[
+      'A música completa é igual à prévia?',
+      'A prévia é uma amostra. A música completa é gravada depois da compra, com cerca de 3 minutos, e a voz, a melodia e a letra podem ser diferentes das que você ouviu.'
+    ]] : []),
     [
       'Preciso saber escrever a letra ou rimar?',
       'Não. A letra e a música são criadas com inteligência artificial a partir do que você respondeu, preservando os nomes e o jeito da sua família.'
@@ -882,7 +1478,7 @@ function renderOffer() {
     ],
     [
       'Como vou receber a música?',
-      CONFIG.endpoint
+      hasCheckout()
         ? 'Confira o canal e o prazo de entrega informados antes de confirmar o pagamento.'
         : 'Nesta demonstração você pode salvar o pedido no aparelho em JSON. A gravação e o envio automático ainda não estão ativos.'
     ]
@@ -906,22 +1502,7 @@ function renderOffer() {
         </div>
       </div>
 
-      <div class="listen-bar">
-        <div class="listen-info">
-          <b>${esc(ritmo)}</b>
-          <span>${esc(voz)} · ${tom}</span>
-        </div>
-        <button
-          type="button"
-          class="play-btn"
-          data-play="${ritmoOpt.sample}"
-          data-caption="Ouvir exemplo"
-          aria-label="Ouvir ou parar exemplo de ${esc(ritmo)} de 15 segundos"
-          aria-pressed="false">
-          ${ICONS.play}<span>Ouvir exemplo</span>
-        </button>
-        <span class="track-progress" aria-hidden="true"><i></i></span>
-      </div>
+      ${renderListenBar({ ritmo, voz, tom, sample: ritmoOpt.sample })}
 
       <div class="gift-body">
         ${briefChips.length ? `
@@ -963,7 +1544,7 @@ function renderOffer() {
           <span>${ICONS.mail} WhatsApp e e-mail</span>
         </div>
 
-        ${CONFIG.endpoint ? '' : '<small class="demo-note">Demonstração local — sem cobrança ou envio real</small>'}
+        ${hasCheckout() ? '' : '<small class="demo-note">Demonstração local — sem cobrança ou envio real</small>'}
       </div>
     </section>
 
@@ -1004,7 +1585,7 @@ function renderDemoConfirmation() {
       <h1>Seu pedido de exemplo</h1>
       <div class="done-subtitle">O Natal da Família ${esc(familia)}</div>
       <p class="done-desc">
-        Suas respostas ficaram salvas apenas neste aparelho. Nenhuma cobrança foi feita e nenhuma música foi gerada neste modo local.
+        Suas respostas ficaram salvas apenas neste aparelho. Nenhuma cobrança foi feita e a música completa não foi gerada neste modo de demonstração.
       </p>
       <div class="done-actions">
         ${ctaButton('Salvar minhas respostas (.json)')}
@@ -1023,7 +1604,7 @@ function ensureQuizStyles() {
   quizStylesLoaded = true;
   const link = document.createElement('link');
   link.rel = 'stylesheet';
-  link.href = 'quiz.min.css?v=2';
+  link.href = 'quiz.min.css?v=3';
   link.dataset.quizCss = '1';
   document.head.appendChild(link);
 }
@@ -1038,6 +1619,8 @@ function prefetchSecondaryAssets() {
 
 function render({ skipHistory = false, replaceHistory = false, initial = false } = {}) {
   clearTimeout(state.autoAdvanceTimer);
+  clearInterval(state.estudioTimer);
+  clearTimeout(state.esperaTimer);
   stopSample();
 
   document.body.dataset.step = String(state.step);
@@ -1060,6 +1643,8 @@ function render({ skipHistory = false, replaceHistory = false, initial = false }
     content = renderQuestionStep(STEPS[state.step]);
   } else if (state.step === 9) {
     content = renderReview();
+  } else if (state.step === PREVIA) {
+    content = renderPrevia();
   } else if (state.step === 10) {
     content = renderOffer();
     CONFIG.onEvent('offer_view', { valor: CONFIG.preco / 100, currency: 'BRL' });
@@ -1071,6 +1656,9 @@ function render({ skipHistory = false, replaceHistory = false, initial = false }
   const formClass = state.step === 0 ? 'welcome' : `quiz ${animClass}`;
 
   mainEl.innerHTML = `<form data-step="${state.step}" class="${formClass}" novalidate>${content}</form>`;
+
+  if (state.step === PREVIA) iniciarEstudio();
+  if ($('.previa-play', mainEl)) agendarLiberacao();
 
   if (!skipHistory) {
     syncHistory(state.step, replaceHistory);
@@ -1097,7 +1685,10 @@ function goToStep(nextStep, direction = 'fwd', { replaceHistory = false } = {}) 
 }
 
 function advanceStep() {
-  const next = state.editing ? 9 : state.step + 1;
+  let next = state.step + 1;
+  if (state.editing) next = 9;
+  else if (state.step === 9 && previaLigada()) next = PREVIA;
+  else if (state.step === PREVIA) next = 10;
   state.editing = false;
   state.previousSnapshot = null;
   goToStep(next, 'fwd');
@@ -1163,6 +1754,18 @@ mainEl.addEventListener('click', event => {
   // Player de amostra
   if ('play' in ds) {
     toggleSample(btn);
+    return;
+  }
+
+  // Prévia: tentar de novo ou seguir sem esperar
+  if ('tentarPrevia' in ds) {
+    gerarPrevia();
+    render({ skipHistory: true });
+    return;
+  }
+  if ('pularPrevia' in ds) {
+    CONFIG.onEvent('preview_skip', {});
+    advanceStep();
     return;
   }
 
@@ -1279,7 +1882,8 @@ mainEl.addEventListener('click', event => {
     } else if (state.historyDepth > 0) {
       history.back();
     } else {
-      goToStep(Math.max(0, state.step - 1), 'back', { replaceHistory: true });
+      const anterior = state.step === 10 && previaLigada() ? PREVIA : Math.ceil(state.step) - 1;
+      goToStep(Math.max(0, anterior), 'back', { replaceHistory: true });
     }
     return;
   }
@@ -1287,6 +1891,7 @@ mainEl.addEventListener('click', event => {
   // Reset completo (Começar outra música)
   if ('reset' in ds) {
     clearSavedState();
+    descartarPrevia();
     state.data = createEmptyData();
     state.furthestStep = 0;
     state.requestId = generateRequestId();
@@ -1337,6 +1942,25 @@ mainEl.addEventListener('submit', async event => {
     duracao: CONFIG.duracao
   };
 
+  // Revisão → prévia: só gera de novo se alguma resposta mudou
+  if (state.step === 9 && previaLigada()) {
+    const mesma = state.previa.chave === chaveDaPrevia();
+    if (!mesma || !['gerando', 'pronta'].includes(state.previa.status)) gerarPrevia();
+    advanceStep();
+    return;
+  }
+
+  if (state.step === PREVIA) {
+    if (state.previa.status === 'convite') {
+      gerarPrevia();
+      render({ skipHistory: true });
+      return;
+    }
+    CONFIG.onEvent('unlock_click', { ouviu: state.previa.ouviu });
+    advanceStep();
+    return;
+  }
+
   // Etapa 11: Download do JSON no modo demonstração
   if (state.step === 11) {
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -1348,6 +1972,25 @@ mainEl.addEventListener('submit', async event => {
     setTimeout(() => URL.revokeObjectURL(url), 2500);
     CONFIG.onEvent('demo_save', { step: 11 });
     showToast('Arquivo meu-natal.json salvo!');
+    return;
+  }
+
+  // Etapa 10 com link direto de checkout (Payt)
+  if (state.step === 10 && CONFIG.checkoutUrl) {
+    let destino;
+    try {
+      destino = new URL(CONFIG.checkoutUrl);
+      if (destino.protocol !== 'https:') throw new Error('HTTPS obrigatório');
+    } catch {
+      showValidationError('Pagamento indisponível no momento. Tente novamente mais tarde.');
+      return;
+    }
+    // Repassa só a origem do anúncio, nunca nome ou respostas
+    new URLSearchParams(location.search).forEach((valor, chave) => {
+      if (/^(utm_\w+|src|sck|fbclid|gclid|ttclid)$/i.test(chave)) destino.searchParams.set(chave, valor);
+    });
+    CONFIG.onEvent('checkout_click', { valor: CONFIG.preco / 100, currency: 'BRL' });
+    location.assign(destino.href);
     return;
   }
 
@@ -1430,7 +2073,7 @@ function openLegalModal(topic) {
       html: `
         <p><strong>Uso dos dados:</strong> as respostas do questionário (nome, sobrenome, preferências musicais e lembrança opcional) são usadas exclusivamente para compor a letra e a música personalizada solicitada.</p>
         <p><strong>Armazenamento local:</strong> enquanto você responde, o progresso fica salvo no seu próprio navegador (<code>localStorage</code>) para evitar perda em recarregamentos. Você pode apagar tudo tocando em "Começar outra música" ou acessando com <code>?reset=1</code>.</p>
-        <p><strong>Segurança e compartilhamento:</strong> no modo local nenhum dado é enviado a servidores. Quando o checkout HTTPS estiver ativo, os dados são transmitidos criptografados apenas para geração e entrega do pedido, em conformidade com a LGPD (Lei nº 13.709/2018). Não vendemos seus dados nem enviamos informações pessoais (PII) para pixels de anúncio.</p>
+        <p><strong>Segurança e compartilhamento:</strong> ao pedir a prévia, o sobrenome, as preferências e a lembrança são enviados criptografados a serviços de inteligência artificial (OpenRouter, DeepSeek e Google) só para criar a música. Ao comprar, os dados são usados apenas para geração e entrega do pedido, em conformidade com a LGPD (Lei nº 13.709/2018). Não vendemos seus dados nem enviamos informações pessoais (PII) para pixels de anúncio.</p>
       `
     },
     termos: {
@@ -1496,7 +2139,16 @@ if (state.step > 0) {
   ensureQuizStyles();
 }
 syncHistory(state.step, true);
-render({ skipHistory: true, initial: true });
-if (restored && state.step > 0) {
-  showToast('Suas respostas foram recuperadas.');
+
+const iniciar = () => {
+  render({ skipHistory: true, initial: true });
+  if (restored && state.step > 0) {
+    showToast('Suas respostas foram recuperadas.');
+  }
+};
+// Quem volta do pagamento reencontra a prévia pronta, sem gerar (e pagar) outra
+if (state.previaSalva && state.step >= 9) {
+  recuperarPrevia().finally(iniciar);
+} else {
+  iniciar();
 }
