@@ -149,6 +149,7 @@ Leia a lembrança procurando o sentimento por trás dela, mesmo com erros, gíri
 - Se a lembrança for genérica ("aquela comida especial", "um ano de luta"), cante esse sentimento sem inventar qual comida ou qual luta.
 - Se ela estiver vazia, sem sentido ou só tiver conteúdo ofensivo, use UMA tradição ou UM jeito da família marcado no quiz.
 - Não invente nomes, parentes, lugares, comidas, objetos, danças nem fatos. Mantenha quem fez o quê, quando e quantos eram.
+- Não cite cantor, banda, música famosa nem marca, mesmo que a pessoa tenha citado: diga "aquela música" ou "o som de sempre".
 - Quando as opções marcadas brigarem com a lembrança, a lembrança vence.
 
 4. ESCOLHA O CLIMA
@@ -328,6 +329,7 @@ function lerPedido(corpo) {
   const r = (corpo && corpo.respostas) || {};
   const sobrenome = String(corpo?.familia || '')
     .normalize('NFC')
+    .replace(/[’‘`´]/g, "'") // o teclado do iPhone troca o apóstrofo
     .replace(/[^\p{L}\p{M}' -]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -480,6 +482,8 @@ async function escreverLetra(env, p) {
  * Às vezes o Lyria responde 200 e encerra sem áudio (e sem cobrar). Por isso o começo
  * do fluxo fica guardado até passar do tamanho mínimo: só então a gravação é liberada.
  */
+const RECUSA_DO_GOOGLE = /PROHIBITED_CONTENT|content_policy|SAFETY|RECITATION/;
+
 async function gravarMusica(env, prompt) {
   const resposta = await chamarOpenRouter(
     env,
@@ -492,9 +496,11 @@ async function gravarMusica(env, prompt) {
     90000
   );
   if (!resposta.ok || !resposta.body) {
-    const erro = new Error(`musica HTTP ${resposta.status}: ${(await resposta.text()).slice(0, 200)}`);
-    // Sem saldo, chave inválida ou pedido recusado: insistir não resolve
-    erro.definitivo = resposta.status < 500 && resposta.status !== 429;
+    const detalhe = await resposta.text();
+    const erro = new Error(`musica HTTP ${resposta.status}: ${detalhe.slice(0, 200)}`);
+    erro.bloqueada = RECUSA_DO_GOOGLE.test(detalhe);
+    // Sem saldo, chave inválida ou pedido errado: insistir não resolve
+    erro.definitivo = !erro.bloqueada && resposta.status < 500 && ![408, 429].includes(resposta.status);
     throw erro;
   }
 
@@ -506,7 +512,7 @@ async function gravarMusica(env, prompt) {
     if (done) {
       const texto = inicio.map(pedaco => new TextDecoder().decode(pedaco)).join('');
       const erro = new Error(`musica sem áudio (${total} bytes)`);
-      erro.bloqueada = /PROHIBITED_CONTENT|content_policy|SAFETY|RECITATION/.test(texto);
+      erro.bloqueada = RECUSA_DO_GOOGLE.test(texto);
       throw erro;
     }
     inicio.push(value);
@@ -530,28 +536,40 @@ function tirarSobrenome(p, letra) {
 
 /**
  * Falha passageira: grava a mesma letra de novo.
- * Letra recusada pelo Google: repetir não adianta, então canta "nossa família" no lugar do sobrenome
- * e, se ainda for recusada, usa o refrão de reserva.
+ * Letra recusada pelo Google: repetir não adianta. Primeiro troca só a letra (pode ser algo que a pessoa
+ * contou), depois canta "nossa família" no lugar do sobrenome (pode ser igual ao de um artista).
  */
-async function gravarComInsistencia(env, p, letra, aoTrocarLetra) {
+async function gravarComInsistencia(env, p, letra) {
   const comeco = Date.now();
-  const reserva = tirarSobrenome(p, { clima: letra.clima, versos: versosReserva(p) });
-  const alternativas = [tirarSobrenome(p, letra), reserva].filter(Boolean);
+  const reserva = { clima: letra.clima, versos: versosReserva(p) };
+  const alternativas = [reserva, tirarSobrenome(p, letra), tirarSobrenome(p, reserva)].filter(Boolean);
   for (let tentativa = 1; ; tentativa++) {
     try {
-      return await gravarMusica(env, montarPromptMusica(p, letra));
+      return { musica: await gravarMusica(env, montarPromptMusica(p, letra)), letra, tentativa };
     } catch (erro) {
       // O navegador espera 110 segundos: não começa outra gravação que não caberia nesse prazo
-      if (erro.definitivo || tentativa === 5 || Date.now() - comeco > 45000) throw erro;
+      if (erro.definitivo || tentativa === 6 || Date.now() - comeco > 45000) throw erro;
       console.warn(`previa: gravação ${tentativa} falhou:`, erro.message, erro.bloqueada ? '(recusada)' : '');
       if (erro.bloqueada) {
         if (!alternativas.length) throw erro;
         letra = alternativas.shift();
-        await aoTrocarLetra(letra);
       } else {
         await new Promise(r => setTimeout(r, 1500 * tentativa));
       }
     }
+  }
+}
+
+/** Soma o resultado do dia (sem nenhum dado da pessoa), para dar para ver as falhas sem esperar reclamação. */
+async function anotarResultado(db, resultado) {
+  const dia = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  try {
+    await db.batch([
+      db.prepare('CREATE TABLE IF NOT EXISTS previa_resultado (dia TEXT NOT NULL, resultado TEXT NOT NULL, total INTEGER NOT NULL, PRIMARY KEY (dia, resultado))'),
+      db.prepare('INSERT INTO previa_resultado (dia, resultado, total) VALUES (?, ?, 1) ON CONFLICT(dia, resultado) DO UPDATE SET total = total + 1').bind(dia, resultado)
+    ]);
+  } catch (erro) {
+    console.warn('previa: resultado não anotado:', erro.message);
   }
 }
 
@@ -598,10 +616,17 @@ export async function onRequestPost({ request, env, waitUntil }) {
       await enviar({ etapa: 'letra' });
       const letra = await escreverLetra(env, pedido);
       await enviar({ etapa: 'gravando', versos: letra.versos });
-      musica = await gravarComInsistencia(env, pedido, letra, nova => enviar({ etapa: 'gravando', versos: nova.versos, semNome: true }));
+      const gravada = await gravarComInsistencia(env, pedido, letra);
+      musica = gravada.musica;
+      if (gravada.letra !== letra) {
+        await enviar({ etapa: 'gravando', versos: gravada.letra.versos, semNome: Boolean(gravada.letra.semNome) });
+      }
+      waitUntil(anotarResultado(env.PREVIAS_DB,
+        gravada.letra.semNome ? 'ok sem sobrenome' : gravada.letra !== letra ? 'ok com refrão reserva' : gravada.tentativa > 1 ? 'ok após repetir' : 'ok'));
     } catch (erro) {
       console.error('previa:', erro.message);
       await vaga.devolver().catch(() => {});
+      await anotarResultado(env.PREVIAS_DB, erro.definitivo ? `falhou: ${erro.message.slice(0, 16)}` : erro.bloqueada ? 'falhou: recusada' : 'falhou: gravação');
       await enviar({ erro: erro.definitivo ? 'desligada' : 'falhou' }).catch(() => {});
       await escritor.close().catch(() => {});
       return;

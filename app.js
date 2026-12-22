@@ -774,7 +774,8 @@ async function gerarPrevia(repetindo = false) {
     if (state.previa.controle !== controle) return;
     const motivo = ['limite', 'limite_pessoa', 'desligada'].includes(erro.message) ? erro.message : 'falhou';
     // Internet que caiu no meio ou gravação que não saiu: tenta mais uma vez sem avisar
-    if (motivo === 'falhou' && !repetindo && Date.now() - inicio < 45000) {
+    // TypeError = a conexão caiu, como quando a pessoa troca de aplicativo no celular
+    if (motivo === 'falhou' && !repetindo && (erro instanceof TypeError || Date.now() - inicio < 45000)) {
       await new Promise(r => setTimeout(r, 1500));
       if (state.previa.controle === controle) await gerarPrevia(true);
       return;
@@ -1942,6 +1943,10 @@ mainEl.addEventListener('submit', async event => {
     }
     if (!state.data.familia) {
       showValidationError('Escreva o sobrenome da família.', event.target.elements.familia);
+      return;
+    }
+    if (!/\p{L}{2}/u.test(cleanSurname(state.data.familia))) {
+      showValidationError('Escreva o sobrenome por extenso, com letras.', event.target.elements.familia);
       return;
     }
   } else if (state.step >= 1 && state.step <= 7 && !getSelected(state.step).length) {
