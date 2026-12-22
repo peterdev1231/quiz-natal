@@ -11,7 +11,7 @@ window.SITE_CONFIG = {
   /** Rota HTTPS do servidor que cria o pedido e retorna { checkoutUrl: "https://..." } */
   endpoint: '',
   /** Link do checkout da Payt (https://...). Preenchido, o botão da oferta abre este link e repassa as UTMs do anúncio */
-  checkoutUrl: '',
+  checkoutUrl: 'https://checkout.payt.com.br/ffdffd816eb1eda581ae80dad835f9ae',
   /** Prévia de 30 segundos com o sobrenome (functions/api/previa.js). Use ativa: false para voltar ao fluxo sem prévia */
   previa: { ativa: true, endpoint: '/api/previa' },
   /** Duração alvo da música gerada no servidor (segundos) */
@@ -37,7 +37,7 @@ window.SITE_CONFIG = {
     whatsapp: '',
     horarioAtendimento: 'Segunda a sábado, das 9h às 18h (horário de Brasília)',
     endereco: 'Avenida Brigadeiro Eduardo Gomes, 1711 1, São Francisco, Boa Vista / RR, CEP 69305-005',
-    dominio: 'https://quiz-natal.pages.dev',
+    dominio: 'https://natalcantado.online',
     prazoEntrega: 'Entrega digital por WhatsApp e e-mail conforme prazo exibido antes da confirmação do pagamento.',
     ultimaAtualizacao: 'Dezembro de 2026',
     urlPrivacidade: 'privacidade.html',

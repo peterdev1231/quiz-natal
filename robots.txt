@@ -14,4 +14,4 @@ Allow: /
 User-agent: *
 Allow: /
 
-Sitemap: https://quiz-natal.pages.dev/sitemap.xml
+Sitemap: https://natalcantado.online/sitemap.xml

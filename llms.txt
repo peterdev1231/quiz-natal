@@ -8,8 +8,8 @@ O **Natal em Canção** permite que qualquer pessoa responda em cerca de 2 minut
 
 ## Páginas
 
-- [Natal em Canção](https://quiz-natal.pages.dev/): Início do questionário interativo e amostras de ritmos musicais.
-- [Como funciona](https://quiz-natal.pages.dev/como-funciona.html): Explicação passo a passo, transparência sobre inteligência artificial e amostras dos 6 ritmos.
-- [Política de Privacidade](https://quiz-natal.pages.dev/privacidade.html): Tratamento de dados pessoais e direitos do titular conforme a LGPD.
-- [Termos de Uso e Política de Reembolso](https://quiz-natal.pages.dev/termos.html): Condições do serviço, pagamento único, entrega digital e garantia de 7 dias.
-- [Contato e Atendimento](https://quiz-natal.pages.dev/contato.html): Canais oficiais de suporte e identificação empresarial.
+- [Natal em Canção](https://natalcantado.online/): Início do questionário interativo e amostras de ritmos musicais.
+- [Como funciona](https://natalcantado.online/como-funciona.html): Explicação passo a passo, transparência sobre inteligência artificial e amostras dos 6 ritmos.
+- [Política de Privacidade](https://natalcantado.online/privacidade.html): Tratamento de dados pessoais e direitos do titular conforme a LGPD.
+- [Termos de Uso e Política de Reembolso](https://natalcantado.online/termos.html): Condições do serviço, pagamento único, entrega digital e garantia de 7 dias.
+- [Contato e Atendimento](https://natalcantado.online/contato.html): Canais oficiais de suporte e identificação empresarial.
