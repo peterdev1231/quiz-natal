@@ -10,14 +10,14 @@
  * Configuração no Cloudflare Pages (Settings):
  *   OPENROUTER_API_KEY   segredo obrigatório
  *   PREVIAS_DB           binding D1 obrigatório (contador do limite diário)
- *   PREVIA_LIMITE_DIA    opcional, padrão 200
+ *   PREVIA_LIMITE_DIA    opcional, padrão 2000
  */
 
 const MODELO_LETRA = 'deepseek/deepseek-v4-pro';
 const MODELO_LETRA_RESERVA = 'deepseek/deepseek-v4.1-flash';
 const MODELO_MUSICA = 'google/lyria-3-clip-preview';
 
-const LIMITE_DIA = 200;
+const LIMITE_DIA = 2000;
 // Operadoras de celular dividem o mesmo IP entre muitos clientes, por isso a folga.
 const LIMITE_IP_DIA = 12;
 const LIMITE_POR_PEDIDO = 3;
@@ -360,10 +360,20 @@ async function hashCurto(texto) {
   return [...bytes.slice(0, 12)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** Em IPv6 cada casa ou celular recebe um bloco /64 inteiro: o limite vale para o bloco, não para cada endereço. */
+function redeDoVisitante(ip) {
+  if (!ip.includes(':') || ip.includes('.')) return ip;
+  const [antes, depois] = ip.toLowerCase().split('::');
+  const inicio = antes ? antes.split(':') : [];
+  const fim = depois ? depois.split(':') : [];
+  const zeros = depois === undefined ? [] : Array(Math.max(0, 8 - inicio.length - fim.length)).fill('0');
+  return [...inicio, ...zeros, ...fim].slice(0, 4).map(g => g.replace(/^0+(?=.)/, '')).join(':');
+}
+
 async function reservarVaga(db, env, pedidoId, ip) {
   const dia = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
   // O IP nunca é gravado: só um código irreversível que muda todo dia.
-  const ipHash = await hashCurto(`${dia}|${ip}|${env.OPENROUTER_API_KEY}`);
+  const ipHash = await hashCurto(`${dia}|${redeDoVisitante(ip)}|${env.OPENROUTER_API_KEY}`);
   const limiteDia = Number.parseInt(env.PREVIA_LIMITE_DIA, 10);
 
   const regras = [
@@ -374,7 +384,8 @@ async function reservarVaga(db, env, pedidoId, ip) {
 
   await db.batch([
     db.prepare('CREATE TABLE IF NOT EXISTS previa_uso (chave TEXT PRIMARY KEY, dia TEXT NOT NULL, total INTEGER NOT NULL)'),
-    db.prepare('DELETE FROM previa_uso WHERE dia < ?').bind(dia)
+    // A chave começa com o dia: usa o índice, em vez de ler a tabela inteira a cada pedido
+    db.prepare('DELETE FROM previa_uso WHERE chave < ?').bind(dia)
   ]);
 
   const linhas = await db.batch(
