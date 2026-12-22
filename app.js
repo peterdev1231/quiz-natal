@@ -2009,10 +2009,13 @@ mainEl.addEventListener('submit', async event => {
       showValidationError('Pagamento indisponível no momento. Tente novamente mais tarde.');
       return;
     }
-    // Repassa só a origem do anúncio, nunca nome ou respostas
-    new URLSearchParams(location.search).forEach((valor, chave) => {
-      if (/^(utm_\w+|src|sck|fbclid|gclid|ttclid)$/i.test(chave)) destino.searchParams.set(chave, valor);
-    });
+    // Repassa só a origem do anúncio, nunca nome ou respostas.
+    // A UTMify guarda a origem por 7 dias e junta o código que liga a venda à visita (window.utmParams)
+    const repassar = (valor, chave) => {
+      if (valor && /^(utm_\w+|src|sck|xcod|fbclid|gclid|gbraid|wbraid|ttclid)$/i.test(chave)) destino.searchParams.set(chave, valor);
+    };
+    new URLSearchParams(location.search).forEach(repassar);
+    if (window.utmParams instanceof URLSearchParams) window.utmParams.forEach(repassar);
     CONFIG.onEvent('checkout_click', { valor: CONFIG.preco / 100, currency: 'BRL' });
     location.assign(destino.href);
     return;
