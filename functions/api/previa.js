@@ -562,7 +562,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
     } catch (erro) {
       console.error('previa:', erro.message);
       await vaga.devolver().catch(() => {});
-      await enviar({ erro: 'falhou' }).catch(() => {});
+      await enviar({ erro: erro.definitivo ? 'desligada' : 'falhou' }).catch(() => {});
       await escritor.close().catch(() => {});
       return;
     }

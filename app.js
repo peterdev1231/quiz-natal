@@ -658,7 +658,7 @@ async function lerFluxoDaPrevia(corpo, aoReceberVersos) {
     const texto = linha.slice(5).trim();
     if (!texto || texto === '[DONE]') return;
     const dados = JSON.parse(texto);
-    if (dados.erro || dados.error) throw new Error('falhou');
+    if (dados.erro || dados.error) throw new Error(dados.erro || 'falhou');
     if (dados.versos) aoReceberVersos(dados.versos);
     const audio = dados.choices?.[0]?.delta?.audio?.data;
     if (audio) {
