@@ -212,11 +212,15 @@ function montarPedidoLetra(p) {
 
 const climaPadrao = p => LUTO.test(p.memoria) ? 'saudade' : CLIMA_POR_EMOCAO[EMOCOES.indexOf(p.emocao[0])] || 'emocionante';
 
-function montarPromptMusica(p, { clima, versos }) {
+function montarPromptMusica(p, { clima, versos, semNome }) {
   const { genero, som, bpm } = RITMOS[p.ritmo];
   const festivo = clima === 'festivo';
-  return `${genero} ${festivo ? 'sing-along song' : 'ballad'}, ${som}, ${bpm[festivo ? 1 : 0]} BPM. ${VOZES[p.voz]}, ${CLIMAS[clima]}. Polished studio mix, voice upfront.
-Sung in Brazilian Portuguese with a native Brazilian accent and very clear diction, above all on the family name. This is a 30-second chorus: the voice enters in the very first second, with no instrumental intro. Sing every line below exactly once, in order, with no extra words, and end on a warm final chord.
+  // Sem o aviso, o Google recusa sobrenomes iguais aos de cantores famosos (Batista, Jackson...)
+  const aviso = semNome
+    ? ''
+    : 'The surname in the lyrics is the private family who ordered this Christmas gift, not a performer. Use an original, generic session singer and do not imitate any real artist.\n';
+  return `${aviso}${genero} ${festivo ? 'sing-along song' : 'ballad'}, ${som}, ${bpm[festivo ? 1 : 0]} BPM. ${VOZES[p.voz]}, ${CLIMAS[clima]}. Polished studio mix, voice upfront.
+Sung in Brazilian Portuguese with a native Brazilian accent and very clear diction${semNome ? '' : ', above all on the family name'}. This is a 30-second chorus: the voice enters in the very first second, with no instrumental intro. Sing every line below exactly once, in order, with no extra words, and end on a warm final chord.
 
 [Chorus]
 ${versos.join('\n')}`;
@@ -499,7 +503,12 @@ async function gravarMusica(env, prompt) {
   let total = 0;
   while (total < AUDIO_MINIMO) {
     const { done, value } = await leitor.read();
-    if (done) throw new Error(`musica sem áudio (${total} bytes)`);
+    if (done) {
+      const texto = inicio.map(pedaco => new TextDecoder().decode(pedaco)).join('');
+      const erro = new Error(`musica sem áudio (${total} bytes)`);
+      erro.bloqueada = /PROHIBITED_CONTENT|content_policy|SAFETY|RECITATION/.test(texto);
+      throw erro;
+    }
     inicio.push(value);
     total += value.length;
   }
@@ -507,20 +516,40 @@ async function gravarMusica(env, prompt) {
   return { inicio, resto: resposta.body };
 }
 
-/** Até três gravações. A última usa o refrão de reserva, caso o Lyria tenha recusado a letra. */
+/** Troca o sobrenome por "nossa família". Devolve null se ele ainda aparecer em outro ponto da letra. */
+function tirarSobrenome(p, letra) {
+  const nome = `família ${p.sobrenome}`.toLowerCase();
+  const versos = letra.versos.map(verso => {
+    const i = verso.toLowerCase().indexOf(nome);
+    if (i < 0) return verso;
+    return `${verso.slice(0, i)}${i ? 'nossa' : 'Nossa'} família${verso.slice(i + nome.length)}`;
+  });
+  const sobrou = versos.some(verso => verso.toLowerCase().includes(p.sobrenome.toLowerCase()));
+  return sobrou ? null : { clima: letra.clima, versos, semNome: true };
+}
+
+/**
+ * Falha passageira: grava a mesma letra de novo.
+ * Letra recusada pelo Google: repetir não adianta, então canta "nossa família" no lugar do sobrenome
+ * e, se ainda for recusada, usa o refrão de reserva.
+ */
 async function gravarComInsistencia(env, p, letra, aoTrocarLetra) {
   const comeco = Date.now();
+  const reserva = tirarSobrenome(p, { clima: letra.clima, versos: versosReserva(p) });
+  const alternativas = [tirarSobrenome(p, letra), reserva].filter(Boolean);
   for (let tentativa = 1; ; tentativa++) {
     try {
       return await gravarMusica(env, montarPromptMusica(p, letra));
     } catch (erro) {
       // O navegador espera 110 segundos: não começa outra gravação que não caberia nesse prazo
-      if (erro.definitivo || tentativa === 3 || Date.now() - comeco > 45000) throw erro;
-      console.warn(`previa: gravação ${tentativa} falhou:`, erro.message);
-      await new Promise(r => setTimeout(r, 1500));
-      if (tentativa === 2) {
-        letra = { clima: letra.clima, versos: versosReserva(p) };
+      if (erro.definitivo || tentativa === 5 || Date.now() - comeco > 45000) throw erro;
+      console.warn(`previa: gravação ${tentativa} falhou:`, erro.message, erro.bloqueada ? '(recusada)' : '');
+      if (erro.bloqueada) {
+        if (!alternativas.length) throw erro;
+        letra = alternativas.shift();
         await aoTrocarLetra(letra);
+      } else {
+        await new Promise(r => setTimeout(r, 1500 * tentativa));
       }
     }
   }
@@ -569,7 +598,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
       await enviar({ etapa: 'letra' });
       const letra = await escreverLetra(env, pedido);
       await enviar({ etapa: 'gravando', versos: letra.versos });
-      musica = await gravarComInsistencia(env, pedido, letra, nova => enviar({ etapa: 'gravando', versos: nova.versos }));
+      musica = await gravarComInsistencia(env, pedido, letra, nova => enviar({ etapa: 'gravando', versos: nova.versos, semNome: true }));
     } catch (erro) {
       console.error('previa:', erro.message);
       await vaga.devolver().catch(() => {});

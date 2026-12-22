@@ -206,6 +206,7 @@ const createEmptyPreview = () => ({
   chave: '',
   motivo: '',
   versos: [],
+  semNome: false,
   url: '',
   onda: '',
   inicio: 0,
@@ -237,6 +238,7 @@ const state = {
   submitting: false,
   previa: createEmptyPreview(),
   previaSalva: null,
+  falhasPrevia: 0,
   estudioTimer: null,
   esperaTimer: null,
   data: createEmptyData()
@@ -386,7 +388,7 @@ function saveState() {
         requestId: state.requestId,
         data: state.data,
         previa: state.previa.status === 'pronta'
-          ? { chave: state.previa.chave, versos: state.previa.versos, ouviu: state.previa.ouviu }
+          ? { chave: state.previa.chave, versos: state.previa.versos, semNome: state.previa.semNome, ouviu: state.previa.ouviu }
           : state.previaSalva,
         savedAt: Date.now()
       })
@@ -659,7 +661,7 @@ async function lerFluxoDaPrevia(corpo, aoReceberVersos) {
     if (!texto || texto === '[DONE]') return;
     const dados = JSON.parse(texto);
     if (dados.erro || dados.error) throw new Error(dados.erro || 'falhou');
-    if (dados.versos) aoReceberVersos(dados.versos);
+    if (dados.versos) aoReceberVersos(dados.versos, Boolean(dados.semNome));
     const audio = dados.choices?.[0]?.delta?.audio?.data;
     if (audio) {
       // Cada pedaço é um base64 completo: decodifica um por um
@@ -751,16 +753,18 @@ async function gerarPrevia(repetindo = false) {
       throw new Error(erro || 'falhou');
     }
 
-    const blob = await lerFluxoDaPrevia(resposta.body, versos => {
+    const blob = await lerFluxoDaPrevia(resposta.body, (versos, semNome) => {
       if (state.previa.controle !== controle) return;
       state.previa.versos = versos.map(String).slice(0, 8);
-      state.previa.letraEm = Date.now();
+      state.previa.semNome = semNome;
+      state.previa.letraEm ||= Date.now();
       if (state.step === PREVIA) mostrarLetraNoEstudio();
     });
     if (state.previa.controle !== controle) return;
 
-    const { versos, inicio } = state.previa;
-    await abrirPrevia(blob, { chave, versos, estreia: true, controle });
+    const { versos, semNome, inicio } = state.previa;
+    await abrirPrevia(blob, { chave, versos, semNome, estreia: true, controle });
+    state.falhasPrevia = 0;
     if (state.previa.controle !== controle) return;
     CONFIG.onEvent('preview_ready', { segundos: Math.round((Date.now() - inicio) / 1000) });
     guardarPreviaNoAparelho(blob);
@@ -775,7 +779,8 @@ async function gerarPrevia(repetindo = false) {
       if (state.previa.controle === controle) await gerarPrevia(true);
       return;
     }
-    state.previa = { ...createEmptyPreview(), status: 'falhou', chave, motivo, versos: state.previa.versos };
+    state.previa = { ...createEmptyPreview(), status: 'falhou', chave, motivo };
+    state.falhasPrevia += 1;
     CONFIG.onEvent('preview_fail', { motivo });
     if (state.step === PREVIA) render({ skipHistory: true });
   } finally {
@@ -825,7 +830,7 @@ async function recuperarPrevia() {
     const cache = await caches.open(CACHE_PREVIA);
     const guardada = await cache.match(CHAVE_CACHE_PREVIA);
     if (!guardada) return;
-    await abrirPrevia(await guardada.blob(), { chave: salva.chave, versos: salva.versos, ouviu: Boolean(salva.ouviu) });
+    await abrirPrevia(await guardada.blob(), { chave: salva.chave, versos: salva.versos, semNome: Boolean(salva.semNome), ouviu: Boolean(salva.ouviu) });
   } catch {
     // Segue para o convite de gerar de novo
   }
@@ -1035,7 +1040,7 @@ function iniciarEstudio() {
 }
 
 function renderPlayerDaPrevia() {
-  const { versos, onda, ouviu, estreia } = state.previa;
+  const { versos, semNome, onda, ouviu, estreia } = state.previa;
   state.previa.estreia = false;
 
   return `
@@ -1070,27 +1075,27 @@ function renderPlayerDaPrevia() {
             <button class="cta" type="submit">${ICONS.lock}<span>Desbloquear a música completa</span></button>
           </div>
         </div>
-        <p class="previa-nota">Prévia criada com inteligência artificial</p>
+        <p class="previa-nota">${semNome ? 'Nesta amostra cantamos "nossa família" no lugar do sobrenome. ' : ''}Prévia criada com inteligência artificial</p>
       </div>
     </section>
     <div role="alert" aria-live="polite" class="error-msg" id="error"></div>
   `;
 }
 
-/** Plano B: sem a gravação, a pessoa vê o refrão da família e ouve um exemplo do estilo, nunca um erro. */
+/** Só aparece quando nenhuma gravação saiu. Um recado e um botão: tentar de novo ou, se já tentou, seguir. */
 function renderPreviaIndisponivel() {
-  const ritmo = getSelected(6)[0] || STEPS[6].options[0].value;
-  const ritmoOpt = STEPS[6].options.find(o => o.value === ritmo) || STEPS[6].options[0];
   const familia = `Família <em>${esc(cleanSurname(state.data.familia))}</em>`;
-  const { motivo, versos } = state.previa;
-  const semNovaTentativa = motivo.startsWith('limite');
-  const titulo = {
-    limite: 'As prévias grátis de hoje acabaram',
-    limite_pessoa: 'Você já usou suas prévias grátis de hoje'
-  }[motivo] || (versos.length ? `O refrão da ${familia} ficou pronto` : `Ouça o estilo da música da ${familia}`);
+  const { motivo } = state.previa;
+  const podeTentar = motivo === 'falhou' && state.falhasPrevia < 2;
+  const [titulo, texto] = podeTentar
+    ? [`Falta só gravar a música da ${familia}`, 'A gravação foi interrompida antes do fim. Suas respostas estão guardadas.']
+    : {
+      limite: ['As prévias grátis de hoje acabaram', 'Suas respostas estão guardadas e você já pode ver a música completa.'],
+      limite_pessoa: ['Você já usou suas prévias grátis de hoje', 'Suas respostas estão guardadas e você já pode ver a música completa.']
+    }[motivo] || [`O pedido da ${familia} está guardado`, 'Não conseguimos gravar a amostra agora, mas você já pode ver a música completa.'];
   return `
     ${navDaPrevia()}
-    <section class="previa-card is-ouvida">
+    <section class="previa-card">
       <div class="previa-cena" aria-hidden="true">
         <picture>
           <source type="image/avif" srcset="media/familia-640.avif 640w, media/familia.avif 900w" sizes="(max-width: 700px) 93vw, 660px">
@@ -1099,13 +1104,10 @@ function renderPreviaIndisponivel() {
       </div>
       <div class="previa-corpo">
         <h1>${titulo}</h1>
-        ${versos.length ? `<div class="versos">${linhasDaLetra(versos)}</div>` : ''}
-        <p class="previa-de" style="margin:14px 0 10px">Ouça um exemplo pronto deste estilo, ainda sem o nome da sua família</p>
-        ${renderListenBar({ ritmo, voz: getSelected(7)[0] || '', tom: '15 s', sample: ritmoOpt.sample })}
-        <div style="display:grid;gap:14px;margin-top:16px">
-          ${ctaButton('Ver a música completa e o preço')}
-          ${semNovaTentativa ? '' : '<button type="button" class="btn-secondary" data-tentar-previa>Gravar com o nome da minha família</button>'}
-        </div>
+        <p class="previa-de" style="margin:0 0 20px;font-weight:600;line-height:1.45">${texto}</p>
+        ${podeTentar
+          ? '<button class="cta" type="button" data-tentar-previa><span>Gravar minha música</span></button>'
+          : ctaButton('Ver a música completa')}
       </div>
     </section>
     <div role="alert" aria-live="polite" class="error-msg" id="error"></div>
