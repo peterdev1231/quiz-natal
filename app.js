@@ -720,15 +720,17 @@ async function abrirPrevia(blob, dados) {
   };
 }
 
-async function gerarPrevia() {
+async function gerarPrevia(repetindo = false) {
   state.previa.controle?.abort();
   if (state.previa.url) URL.revokeObjectURL(state.previa.url);
 
   const controle = new AbortController();
   const chave = chaveDaPrevia();
-  state.previa = { ...createEmptyPreview(), status: 'gerando', chave, controle, inicio: Date.now() };
+  // Na repetição automática a pessoa continua vendo a mesma espera, com a letra que já apareceu
+  const { inicio, versos, letraEm } = repetindo ? state.previa : { inicio: Date.now(), versos: [], letraEm: 0 };
+  state.previa = { ...createEmptyPreview(), status: 'gerando', chave, controle, inicio, versos, letraEm };
   state.previaSalva = null;
-  CONFIG.onEvent('preview_start', {});
+  if (!repetindo) CONFIG.onEvent('preview_start', {});
 
   const prazo = setTimeout(() => controle.abort(), 110000);
   try {
@@ -767,7 +769,13 @@ async function gerarPrevia() {
   } catch (erro) {
     if (state.previa.controle !== controle) return;
     const motivo = ['limite', 'limite_pessoa', 'desligada'].includes(erro.message) ? erro.message : 'falhou';
-    state.previa = { ...createEmptyPreview(), status: 'falhou', chave, motivo };
+    // Internet que caiu no meio ou gravação que não saiu: tenta mais uma vez sem avisar
+    if (motivo === 'falhou' && !repetindo && Date.now() - inicio < 45000) {
+      await new Promise(r => setTimeout(r, 1500));
+      if (state.previa.controle === controle) await gerarPrevia(true);
+      return;
+    }
+    state.previa = { ...createEmptyPreview(), status: 'falhou', chave, motivo, versos: state.previa.versos };
     CONFIG.onEvent('preview_fail', { motivo });
     if (state.step === PREVIA) render({ skipHistory: true });
   } finally {
@@ -1069,26 +1077,35 @@ function renderPlayerDaPrevia() {
   `;
 }
 
+/** Plano B: sem a gravação, a pessoa vê o refrão da família e ouve um exemplo do estilo, nunca um erro. */
 function renderPreviaIndisponivel() {
   const ritmo = getSelected(6)[0] || STEPS[6].options[0].value;
   const ritmoOpt = STEPS[6].options.find(o => o.value === ritmo) || STEPS[6].options[0];
-  const { motivo } = state.previa;
+  const familia = `Família <em>${esc(cleanSurname(state.data.familia))}</em>`;
+  const { motivo, versos } = state.previa;
   const semNovaTentativa = motivo.startsWith('limite');
-  const [titulo, texto] = {
-    limite: ['As prévias grátis de hoje acabaram', 'Suas respostas estão guardadas, e você pode ouvir um exemplo do estilo que escolheu.'],
-    limite_pessoa: ['Você já usou suas prévias grátis de hoje', 'Suas respostas estão guardadas, e a música completa ainda pode ser feita com elas.']
-  }[motivo] || ['Não deu para gravar a prévia agora', 'Suas respostas estão guardadas. Tente de novo ou ouça um exemplo do estilo que você escolheu.'];
+  const titulo = {
+    limite: 'As prévias grátis de hoje acabaram',
+    limite_pessoa: 'Você já usou suas prévias grátis de hoje'
+  }[motivo] || (versos.length ? `O refrão da ${familia} ficou pronto` : `Ouça o estilo da música da ${familia}`);
   return `
     ${navDaPrevia()}
-    <div class="step-head">
-      <h1>${titulo}</h1>
-      <p class="step-sub">${texto}</p>
-    </div>
-    <section class="previa-card">
-      ${renderListenBar({ ritmo, voz: getSelected(7)[0] || '', tom: '15 s', sample: ritmoOpt.sample })}
+    <section class="previa-card is-ouvida">
+      <div class="previa-cena" aria-hidden="true">
+        <picture>
+          <source type="image/avif" srcset="media/familia-640.avif 640w, media/familia.avif 900w" sizes="(max-width: 700px) 93vw, 660px">
+          <img src="media/familia-640.webp" width="640" height="640" alt="">
+        </picture>
+      </div>
       <div class="previa-corpo">
-        ${ctaButton('Ver a música completa e o preço')}
-        ${semNovaTentativa ? '' : '<button type="button" class="btn-secondary" data-tentar-previa>Tentar gravar de novo</button>'}
+        <h1>${titulo}</h1>
+        ${versos.length ? `<div class="versos">${linhasDaLetra(versos)}</div>` : ''}
+        <p class="previa-de" style="margin:14px 0 10px">Ouça um exemplo pronto deste estilo, ainda sem o nome da sua família</p>
+        ${renderListenBar({ ritmo, voz: getSelected(7)[0] || '', tom: '15 s', sample: ritmoOpt.sample })}
+        <div style="display:grid;gap:14px;margin-top:16px">
+          ${ctaButton('Ver a música completa e o preço')}
+          ${semNovaTentativa ? '' : '<button type="button" class="btn-secondary" data-tentar-previa>Gravar com o nome da minha família</button>'}
+        </div>
       </div>
     </section>
     <div role="alert" aria-live="polite" class="error-msg" id="error"></div>

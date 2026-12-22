@@ -22,6 +22,8 @@ const LIMITE_DIA = 200;
 const LIMITE_IP_DIA = 12;
 const LIMITE_POR_PEDIDO = 3;
 const TAMANHO_MAXIMO = 8000;
+// Uma prévia de 30 segundos passa de 700 KB; abaixo disto veio só texto ou erro.
+const AUDIO_MINIMO = 50000;
 
 /* ==========================================================================
    Direção musical por estilo e voz
@@ -459,23 +461,58 @@ async function escreverLetra(env, p) {
   return aceitavel || { clima: climaPadrao(p), versos: versosReserva(p) };
 }
 
+/**
+ * Às vezes o Lyria responde 200 e encerra sem áudio (e sem cobrar). Por isso o começo
+ * do fluxo fica guardado até passar do tamanho mínimo: só então a gravação é liberada.
+ */
 async function gravarMusica(env, prompt) {
-  const pedido = {
-    model: MODELO_MUSICA,
-    modalities: ['audio', 'text'],
-    stream: true,
-    messages: [{ role: 'user', content: prompt }]
-  };
-  let resposta = await chamarOpenRouter(env, pedido, 90000);
-  if (resposta.status === 429 || resposta.status >= 500) {
-    await resposta.body?.cancel();
-    await new Promise(r => setTimeout(r, 1500));
-    resposta = await chamarOpenRouter(env, pedido, 90000);
-  }
+  const resposta = await chamarOpenRouter(
+    env,
+    {
+      model: MODELO_MUSICA,
+      modalities: ['audio', 'text'],
+      stream: true,
+      messages: [{ role: 'user', content: prompt }]
+    },
+    90000
+  );
   if (!resposta.ok || !resposta.body) {
-    throw new Error(`musica HTTP ${resposta.status}: ${(await resposta.text()).slice(0, 200)}`);
+    const erro = new Error(`musica HTTP ${resposta.status}: ${(await resposta.text()).slice(0, 200)}`);
+    // Sem saldo, chave inválida ou pedido recusado: insistir não resolve
+    erro.definitivo = resposta.status < 500 && resposta.status !== 429;
+    throw erro;
   }
-  return resposta.body;
+
+  const leitor = resposta.body.getReader();
+  const inicio = [];
+  let total = 0;
+  while (total < AUDIO_MINIMO) {
+    const { done, value } = await leitor.read();
+    if (done) throw new Error(`musica sem áudio (${total} bytes)`);
+    inicio.push(value);
+    total += value.length;
+  }
+  leitor.releaseLock();
+  return { inicio, resto: resposta.body };
+}
+
+/** Até três gravações. A última usa o refrão de reserva, caso o Lyria tenha recusado a letra. */
+async function gravarComInsistencia(env, p, letra, aoTrocarLetra) {
+  const comeco = Date.now();
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      return await gravarMusica(env, montarPromptMusica(p, letra));
+    } catch (erro) {
+      // O navegador espera 110 segundos: não começa outra gravação que não caberia nesse prazo
+      if (erro.definitivo || tentativa === 3 || Date.now() - comeco > 45000) throw erro;
+      console.warn(`previa: gravação ${tentativa} falhou:`, erro.message);
+      await new Promise(r => setTimeout(r, 1500));
+      if (tentativa === 2) {
+        letra = { clima: letra.clima, versos: versosReserva(p) };
+        await aoTrocarLetra(letra);
+      }
+    }
+  }
 }
 
 /* ==========================================================================
@@ -521,7 +558,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
       await enviar({ etapa: 'letra' });
       const letra = await escreverLetra(env, pedido);
       await enviar({ etapa: 'gravando', versos: letra.versos });
-      musica = await gravarMusica(env, montarPromptMusica(pedido, letra));
+      musica = await gravarComInsistencia(env, pedido, letra, nova => enviar({ etapa: 'gravando', versos: nova.versos }));
     } catch (erro) {
       console.error('previa:', erro.message);
       await vaga.devolver().catch(() => {});
@@ -530,8 +567,15 @@ export async function onRequestPost({ request, env, waitUntil }) {
       return;
     }
     // O áudio passa direto para o navegador, sem processar aqui (economiza CPU).
+    try {
+      for (const pedaco of musica.inicio) await escritor.write(pedaco);
+    } catch (erro) {
+      console.warn('previa: transmissão interrompida:', erro.message);
+      await musica.resto.cancel().catch(() => {});
+      return;
+    }
     escritor.releaseLock();
-    await musica.pipeTo(writable).catch(erro => console.warn('previa: transmissão interrompida:', erro.message));
+    await musica.resto.pipeTo(writable).catch(erro => console.warn('previa: transmissão interrompida:', erro.message));
   };
   waitUntil(produzir());
 
